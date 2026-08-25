@@ -1,0 +1,3645 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no">
+<title>Stock Quincaillerie</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stock">
+<meta name="theme-color" content="#E8590C">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Barlow:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Barlow:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap"></noscript>
+
+<style>
+/* ============ TOKENS ============
+   Colors:
+   --ink:      #201E1C  (charcoal, bg)
+   --panel:    #2B2825  (raised surface, warm concrete-dark)
+   --panel-2:  #35312C  (higher raised surface)
+   --line:     #46403A  (hairline borders)
+   --dust:     #D8D2C4  (cement-dust, primary text)
+   --dust-dim: #9B948А  (secondary text) -- fixed below with valid hex
+   --orange:   #E8590C  (safety orange, primary accent / CTA)
+   --orange-2: #FF7A33  (hover)
+   --yellow:   #F2B705  (caution / low stock)
+   --green:    #3FA66B  (ok / success)
+   --red:      #D64545  (danger / out of stock)
+   Type:
+   display -> 'Archivo Black' (stenciled, industrial stamp)
+   body    -> 'Barlow' (condensed-adjacent, workwear utility sans)
+   mono    -> 'JetBrains Mono' (numbers, SKUs, stock counts)
+   Fonts load async (see <link> above) with system-font fallbacks below
+   so the app never blocks on a slow/blocked connection.
+*/
+:root{
+  --ink:#201E1C;
+  --panel:#2B2825;
+  --panel-2:#35312C;
+  --line:#46403A;
+  --dust:#D8D2C4;
+  --dust-dim:#9B9488;
+  --orange:#E8590C;
+  --orange-2:#FF7A33;
+  --yellow:#F2B705;
+  --green:#3FA66B;
+  --red:#D64545;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{margin:0;padding:0;height:100%;background:var(--ink);color:var(--dust);font-family:'Barlow',-apple-system,sans-serif;overflow-x:hidden;}
+body{
+  background-image:
+    repeating-linear-gradient(135deg, rgba(255,255,255,0.012) 0px, rgba(255,255,255,0.012) 2px, transparent 2px, transparent 14px);
+}
+::selection{background:var(--orange);color:#fff;}
+button{font-family:inherit;}
+input,select{font-family:inherit;}
+:focus-visible{outline:2px solid var(--orange-2); outline-offset:2px;}
+
+.app{max-width:640px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;}
+
+/* ---------- Loading ---------- */
+#loading{position:fixed;inset:0;background:var(--ink);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;z-index:999;}
+.spin{width:34px;height:34px;border:3px solid var(--line);border-top-color:var(--orange);border-radius:50%;animation:sp 0.8s linear infinite;}
+@keyframes sp{to{transform:rotate(360deg);}}
+.loadtxt{font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:2px;color:var(--dust-dim);text-transform:uppercase;}
+
+/* ---------- Login ---------- */
+#login{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:32px 24px;text-align:center;}
+.stamp{
+  font-family:'Archivo Black',sans-serif;
+  font-size:15px;letter-spacing:6px;color:var(--orange);
+  border:3px solid var(--orange);
+  padding:10px 18px;
+  transform:rotate(-3deg);
+  display:inline-block;
+  margin-bottom:26px;
+  text-transform:uppercase;
+}
+.login-title{font-family:'Archivo Black',sans-serif;font-size:26px;line-height:1.15;margin:0 0 6px;text-transform:uppercase;}
+.login-sub{color:var(--dust-dim);font-size:14px;margin:0 0 34px;}
+.pin-dots{display:flex;gap:14px;margin-bottom:24px;}
+.pin-dot{width:16px;height:16px;border-radius:50%;border:2px solid var(--line);background:transparent;transition:.15s;}
+.pin-dot.filled{background:var(--orange);border-color:var(--orange);}
+.pin-dot.err{background:var(--red);border-color:var(--red);animation:shake .3s;}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.keypad{display:grid;grid-template-columns:repeat(3,72px);gap:14px;}
+.key{
+  width:72px;height:72px;border-radius:50%;border:2px solid var(--line);
+  background:var(--panel);color:var(--dust);font-size:24px;font-family:'JetBrains Mono',monospace;font-weight:700;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;transition:.12s;
+}
+.key:active{background:var(--orange);border-color:var(--orange);transform:scale(0.94);}
+.key.ghost{background:transparent;border:none;color:var(--dust-dim);}
+
+/* ---------- Header ---------- */
+header{
+  position:sticky;top:0;z-index:20;
+  background:var(--ink);
+  border-bottom:1px solid var(--line);
+  padding:16px 18px 14px;
+}
+.hd-row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;}
+.hd-title{font-family:'Archivo Black',sans-serif;font-size:19px;text-transform:uppercase;letter-spacing:0.5px;margin:0;}
+.hd-app-actions{display:flex;gap:6px;margin-top:6px;}
+.hd-app-actions .logout-btn{font-size:10.5px;padding:5px 8px;}
+.hd-role{
+  font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:1.5px;
+  color:var(--ink);background:var(--orange);padding:4px 9px;border-radius:3px;text-transform:uppercase;font-weight:700;white-space:nowrap;
+}
+.hd-role.cashier{background:var(--yellow);}
+.logout-btn{background:none;border:none;color:var(--dust-dim);font-size:12px;text-decoration:underline;cursor:pointer;padding:6px 0;}
+.hd-links{display:flex;gap:10px;row-gap:4px;justify-content:flex-end;flex-wrap:wrap;max-width:200px;}
+
+.stats-row{display:flex;gap:8px;margin-top:14px;}
+.stat{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;}
+.stat-num{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:17px;color:var(--dust);}
+.stat-num.warn{color:var(--yellow);}
+.stat-num.bad{color:var(--red);}
+.stat-lbl{font-size:10px;color:var(--dust-dim);text-transform:uppercase;letter-spacing:1px;margin-top:2px;}
+
+/* ---------- Search / filters ---------- */
+.toolbar{padding:14px 18px 0;display:flex;gap:8px;}
+.search-box{flex:1;position:relative;}
+.search-box input{
+  width:100%;background:var(--panel);border:1px solid var(--line);border-radius:8px;
+  padding:11px 12px 11px 34px;color:var(--dust);font-size:14px;
+}
+.search-box input::placeholder{color:var(--dust-dim);}
+.search-icon{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--dust-dim);font-size:14px;}
+.filter-chips{display:flex;gap:7px;overflow-x:auto;padding:12px 18px 4px;scrollbar-width:none;}
+.filter-chips::-webkit-scrollbar{display:none;}
+.chip{
+  flex:none;padding:7px 13px;border-radius:20px;border:1px solid var(--line);
+  background:var(--panel);color:var(--dust-dim);font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;transition:.12s;
+}
+.chip.active{background:var(--orange);border-color:var(--orange);color:#fff;}
+
+/* ---------- Quantity type (pièces vs vrac) ---------- */
+.qty-type-row{display:flex;gap:8px;}
+.qty-type-btn{
+  flex:1;padding:11px 8px;border-radius:8px;border:1px solid var(--line);
+  background:var(--panel);color:var(--dust-dim);font-size:12.5px;font-weight:600;cursor:pointer;text-align:center;transition:.12s;
+}
+.qty-type-btn.active{background:var(--orange);border-color:var(--orange);color:#fff;}
+.qty-type-badge{
+  display:inline-block;font-family:'JetBrains Mono',monospace;font-size:9.5px;letter-spacing:0.5px;
+  padding:2px 6px;border-radius:4px;text-transform:uppercase;font-weight:700;margin-left:6px;vertical-align:middle;
+  background:var(--panel-2);color:var(--dust-dim);border:1px solid var(--line);
+}
+.qty-type-badge.piece{color:var(--dust);}
+.qty-type-badge.bulk{color:var(--yellow);border-color:rgba(242,183,5,0.4);}
+.unit-pick-row{display:flex;gap:6px;margin:10px 0;flex-wrap:wrap;}
+.unit-pick-btn{
+  padding:6px 12px;border-radius:16px;border:1px solid var(--line);
+  background:var(--panel);color:var(--dust-dim);font-size:12px;font-weight:600;cursor:pointer;transition:.12s;
+}
+.unit-pick-btn.active{background:var(--orange);border-color:var(--orange);color:#fff;}
+.unit-pick-row.mini{margin:6px 0 2px;gap:5px;}
+.unit-pick-row.mini .unit-pick-btn{padding:4px 9px;font-size:10.5px;border-radius:12px;}
+.inv-line-type-select{
+  background:var(--panel-2);color:var(--dust);border:1px solid var(--line);border-radius:12px;
+  font-size:10.5px;font-weight:600;padding:3px 8px;font-family:inherit;
+}
+.surge-toggle-btn{
+  border:1px solid var(--line);border-radius:16px;padding:6px 13px;font-size:12.5px;font-weight:700;
+  background:var(--panel-2);color:var(--dust-dim);cursor:pointer;white-space:nowrap;
+}
+.surge-toggle-btn.active{background:#5C2A12;border-color:#E8590C;color:#FFB37A;}
+.surge-badge{
+  display:inline-block;background:#5C2A12;color:#FFB37A;font-size:9.5px;font-weight:700;
+  border-radius:8px;padding:2px 6px;margin-left:6px;vertical-align:middle;
+}
+.item-price .was{color:var(--dust-dim);text-decoration:line-through;font-size:11px;margin-right:4px;}
+
+/* ---------- List ---------- */
+.list{padding:8px 18px 100px;display:flex;flex-direction:column;gap:9px;}
+
+.cat-section-hd{
+  display:flex;align-items:center;gap:8px;margin:14px 0 2px;padding:6px 2px;
+}
+.cat-section-hd:first-child{margin-top:2px;}
+.cat-section-icon{
+  width:26px;height:26px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:13px;flex:none;
+}
+.cat-section-name{font-family:'Archivo Black',sans-serif;font-size:12.5px;text-transform:uppercase;letter-spacing:1px;color:var(--dust);}
+.cat-section-count{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--dust-dim);margin-left:auto;}
+
+.hist-entry{
+  display:flex;align-items:center;gap:11px;padding:11px 4px;border-bottom:1px solid var(--line);
+}
+.hist-entry:last-child{border-bottom:none;}
+.hist-icon{
+  width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:15px;flex:none;font-weight:700;
+}
+.hist-icon.supply{background:rgba(63,166,107,0.15);color:var(--green);}
+.hist-icon.depleted{background:rgba(214,69,69,0.15);color:var(--red);}
+.hist-body{flex:1;min-width:0;}
+.hist-name{font-weight:700;font-size:13.5px;}
+.hist-meta{font-size:11.5px;color:var(--dust-dim);margin-top:1px;}
+.hist-qty{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:14px;white-space:nowrap;}
+.hist-qty.supply{color:var(--green);}
+.hist-qty.depleted{color:var(--red);}
+.hist-empty{text-align:center;padding:50px 20px;color:var(--dust-dim);font-size:13.5px;}
+.hist-filters{display:flex;gap:7px;margin-bottom:14px;}
+.hist-filters .chip{flex:1;text-align:center;}
+.empty{text-align:center;padding:60px 20px;color:var(--dust-dim);}
+.empty-stamp{font-family:'Archivo Black',sans-serif;font-size:14px;letter-spacing:2px;text-transform:uppercase;border:2px dashed var(--line);display:inline-block;padding:14px 22px;border-radius:8px;margin-bottom:10px;}
+
+.item-card{
+  background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  padding:13px 14px;display:flex;flex-direction:column;gap:9px;cursor:pointer;transition:.12s;
+}
+.item-card:active{background:var(--panel-2);}
+.item-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;}
+.item-main{display:flex;gap:11px;flex:1;min-width:0;}
+.item-thumb{
+  width:52px;height:52px;border-radius:9px;flex:none;object-fit:cover;
+  border:1px solid var(--line);background:var(--panel-2);
+}
+.item-thumb-icon{
+  width:52px;height:52px;border-radius:9px;flex:none;
+  display:flex;align-items:center;justify-content:center;font-size:24px;
+  border:1px solid rgba(255,255,255,0.08);
+}
+.item-name{font-weight:700;font-size:15px;line-height:1.3;}
+.item-cat{font-size:11px;color:var(--dust-dim);text-transform:uppercase;letter-spacing:0.5px;margin-top:2px;}
+.item-price{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:15px;color:var(--orange-2);white-space:nowrap;}
+.item-edit-btn{
+  width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--panel-2);
+  color:var(--dust);font-size:14px;display:flex;align-items:center;justify-content:center;flex:none;margin-left:8px;
+}
+.item-edit-btn:active{background:var(--orange);color:#fff;border-color:var(--orange);}
+.item-top-right{display:flex;align-items:center;}
+.item-price .unit{font-size:10px;color:var(--dust-dim);font-weight:500;display:block;text-align:right;margin-top:1px;}
+
+/* category badge colors — each category gets its own identity */
+.cat-ciment{background:#4A4640;color:#D8D2C4;}
+.cat-fer{background:#3A4A55;color:#BFD6E3;}
+.cat-peinture{background:#5C3350;color:#F0C6E0;}
+.cat-plomberie{background:#1F4E52;color:#A9E0DE;}
+.cat-electricite{background:#5C4A0E;color:#F2D370;}
+.cat-eclairage{background:#5C4712;color:#FFD866;}
+.cat-toiture{background:#5C3620;color:#F2B98A;}
+.cat-outillage{background:#4A3420;color:#E3B98B;}
+.cat-bois{background:#463421;color:#D9B48A;}
+.cat-quincaillerie{background:#39424A;color:#B9C7D1;}
+.cat-autre{background:#3A3733;color:#B7B0A5;}
+
+.stock-row{display:flex;align-items:center;gap:10px;}
+.gauge{flex:1;height:8px;background:var(--ink);border-radius:5px;overflow:hidden;border:1px solid var(--line);}
+.gauge-fill{height:100%;border-radius:5px;transition:.2s;}
+.gauge-fill.ok{background:var(--green);}
+.gauge-fill.low{background:var(--yellow);}
+.gauge-fill.out{background:var(--red);}
+.stock-txt{font-family:'JetBrains Mono',monospace;font-size:12.5px;font-weight:700;white-space:nowrap;margin-top:3px;}
+.stock-txt.ok{color:var(--green);}
+.stock-txt.low{color:var(--yellow);}
+.stock-txt.out{color:var(--red);}
+
+/* ---------- FAB ---------- */
+.fab{
+  position:fixed;bottom:22px;left:50%;
+  transform:translateX(calc(-50% + 260px));
+  width:58px;height:58px;border-radius:50%;background:var(--orange);border:none;
+  color:#fff;font-size:28px;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 6px 20px rgba(232,89,12,0.45);cursor:pointer;z-index:30;
+}
+@media (max-width:680px){.fab{transform:translateX(0);right:22px;left:auto;bottom:22px;}}
+.fab:active{transform:scale(0.92);}
+@media (max-width:680px){.fab:active{transform:scale(0.92);}}
+.fab-invoice{
+  position:fixed;bottom:22px;left:50%;
+  transform:translateX(calc(-50% + 186px));
+  width:52px;height:52px;border-radius:50%;background:var(--panel-2);border:2px solid var(--orange);
+  color:var(--orange);font-size:22px;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 6px 18px rgba(0,0,0,0.4);cursor:pointer;z-index:30;
+}
+@media (max-width:680px){.fab-invoice{transform:translateX(0);right:88px;left:auto;bottom:24px;}}
+.fab-invoice:active{transform:scale(0.92);}
+@media (max-width:680px){.fab-invoice:active{transform:scale(0.92);}}
+
+/* ---------- Invoices ---------- */
+.inv-search-wrap{position:relative;}
+.inv-search-results{
+  position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--panel-2);
+  border:1px solid var(--line);border-radius:10px;max-height:220px;overflow-y:auto;z-index:5;
+  box-shadow:0 10px 26px rgba(0,0,0,0.4);
+}
+.inv-search-item{padding:10px 12px;display:flex;justify-content:space-between;gap:10px;align-items:center;cursor:pointer;border-bottom:1px solid var(--line);}
+.inv-search-item:last-child{border-bottom:none;}
+.inv-search-item:active{background:var(--ink);}
+.inv-search-name{font-size:13.5px;font-weight:600;}
+.inv-search-meta{font-size:11px;color:var(--dust-dim);}
+.inv-search-price{font-family:'JetBrains Mono',monospace;font-size:12.5px;color:var(--orange-2);white-space:nowrap;}
+.inv-search-empty{padding:14px;text-align:center;font-size:12.5px;color:var(--dust-dim);}
+
+.inv-line{background:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;}
+.inv-line-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;}
+.inv-line-name{font-size:13.5px;font-weight:600;flex:1;}
+.inv-line-rm{background:none;border:none;color:var(--red);font-size:16px;cursor:pointer;padding:0 2px;line-height:1;}
+.inv-line-row{display:flex;align-items:center;gap:10px;margin-top:8px;}
+.inv-line-qty{display:flex;align-items:center;gap:8px;}
+.inv-qty-btn{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--panel-2);color:var(--dust);font-size:16px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;}
+.inv-qty-btn:active{background:var(--orange);border-color:var(--orange);}
+.inv-qty-num{font-family:'JetBrains Mono',monospace;font-size:15px;width:52px;text-align:center;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;color:var(--dust);padding:5px 2px;}
+.inv-line-price{margin-left:auto;font-family:'JetBrains Mono',monospace;font-size:13.5px;color:var(--dust-dim);}
+.inv-line-price input{width:78px;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;color:var(--dust);font-family:'JetBrains Mono',monospace;font-size:13px;padding:5px 6px;text-align:right;}
+.inv-line-part{border-top:1px dashed var(--line);padding-top:8px;margin-top:8px;}
+.inv-line-part-top{display:flex;justify-content:space-between;align-items:center;gap:8px;}
+.inv-line-part-label{font-size:11.5px;font-weight:700;color:var(--dust-dim);text-transform:uppercase;letter-spacing:0.4px;min-width:44px;}
+.inv-line-part-bottom{display:flex;align-items:center;gap:8px;margin-top:5px;justify-content:flex-end;}
+.inv-line-part-price{width:76px;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;color:var(--dust);font-family:'JetBrains Mono',monospace;font-size:13px;padding:5px 6px;text-align:right;}
+.inv-line-part-total{font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;color:var(--orange-2);white-space:nowrap;}
+.inv-line-summary{display:flex;justify-content:space-between;align-items:center;padding:6px 0 2px;cursor:pointer;gap:8px;}
+.inv-line-summary-qty{font-size:12.5px;color:var(--dust-dim);}
+.inv-line-summary-total{font-family:'JetBrains Mono',monospace;font-size:13.5px;font-weight:700;color:var(--orange-2);white-space:nowrap;}
+.inv-line.collapsed{padding-bottom:10px;}
+.inv-line-validate-btn{width:100%;margin-top:10px;background:var(--panel-2);border:1px solid var(--orange);color:var(--orange);padding:8px;border-radius:8px;font-size:12.5px;font-weight:700;cursor:pointer;}
+.inv-line-total{font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:700;color:var(--orange-2);white-space:nowrap;}
+
+.pay-chips{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 14px;}
+.pay-chip{background:var(--panel-2);border:1px solid var(--line);color:var(--dust);padding:9px 13px;border-radius:20px;font-size:12.5px;font-weight:600;cursor:pointer;}
+.pay-chip.active{background:var(--orange);border-color:var(--orange);color:#fff;}
+
+.inv-total-row{display:flex;justify-content:space-between;align-items:center;padding:12px 2px;border-top:1px dashed var(--line);margin-top:6px;}
+.inv-total-lbl{font-size:13px;color:var(--dust-dim);text-transform:uppercase;letter-spacing:0.6px;}
+.inv-total-val{font-family:'JetBrains Mono',monospace;font-size:22px;font-weight:700;color:var(--orange-2);}
+.inv-empty-hint{font-size:12.5px;color:var(--dust-dim);text-align:center;padding:14px 0;}
+
+.inv-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px 14px;margin-bottom:10px;cursor:pointer;}
+.inv-card:active{background:var(--panel-2);}
+.inv-card-top{display:flex;justify-content:space-between;gap:8px;}
+.inv-card-num{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--dust-dim);}
+.inv-card-client{font-size:14.5px;font-weight:700;margin-top:2px;}
+.inv-card-total{font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700;color:var(--orange-2);white-space:nowrap;}
+.inv-card-meta{font-size:11.5px;color:var(--dust-dim);margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;}
+.inv-pay-tag{background:var(--panel-2);border:1px solid var(--line);border-radius:5px;padding:2px 7px;font-weight:600;}
+.edited-badge{background:var(--yellow);color:#1a1400;border-radius:5px;padding:2px 6px;font-size:10px;font-weight:800;letter-spacing:0.3px;vertical-align:middle;}
+.inv-pay-tag.credit{color:var(--yellow);border-color:var(--yellow);}
+
+.inv-view-head{text-align:center;margin-bottom:16px;}
+.inv-view-brand{font-family:'Archivo Black',sans-serif;font-size:18px;text-transform:uppercase;letter-spacing:1px;}
+.inv-view-num{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--dust-dim);margin-top:4px;}
+.inv-view-meta{display:flex;justify-content:space-between;font-size:12.5px;color:var(--dust-dim);margin:14px 0 8px;padding-bottom:8px;border-bottom:1px solid var(--line);}
+.inv-view-row{display:flex;justify-content:space-between;font-size:13.5px;padding:8px 0;border-bottom:1px solid var(--line);gap:10px;}
+.inv-view-row-name{flex:1;}
+.inv-view-row-sub{font-size:11px;color:var(--dust-dim);}
+.inv-view-row-amt{font-family:'JetBrains Mono',monospace;white-space:nowrap;}
+.inv-share-row{display:flex;gap:8px;margin-top:16px;}
+.inv-share-btn{flex:1;padding:11px 4px;border-radius:9px;border:1px solid var(--line);background:var(--panel-2);color:var(--dust);font-size:12px;font-weight:700;cursor:pointer;text-align:center;}
+.inv-share-btn.wa{border-color:#3FA66B;color:#3FA66B;}
+
+@media print{
+  body *{visibility:hidden;}
+  #invoiceViewOverlay, #invoiceViewOverlay *{visibility:visible;}
+  #invoiceViewOverlay{position:absolute;inset:0;background:#fff;display:block;}
+  #invoiceViewOverlay .sheet{max-width:100%;max-height:none;box-shadow:none;background:#fff;color:#000;border-radius:0;}
+  #invoiceViewOverlay .sheet-handle,#invoiceViewOverlay .inv-share-row,#invoiceViewOverlay .btn{display:none!important;}
+  #invoiceViewOverlay .inv-view-brand,#invoiceViewOverlay .inv-view-row-amt,#invoiceViewOverlay .inv-total-val{color:#000!important;}
+  #invoiceViewOverlay #ivStorePhone,#invoiceViewOverlay a{color:#000!important;text-decoration:none!important;}
+}
+
+/* ---------- Modal ---------- */
+.overlay{position:fixed;inset:0;background:rgba(15,13,11,0.7);backdrop-filter:blur(2px);z-index:50;display:none;align-items:flex-end;justify-content:center;}
+.overlay.show{display:flex;}
+.sheet{
+  width:100%;max-width:640px;background:var(--panel);border-radius:18px 18px 0 0;
+  padding:20px 20px calc(20px + env(safe-area-inset-bottom));
+  max-height:88vh;overflow-y:auto;
+  animation:slideup .22s ease-out;
+  border-top:1px solid var(--line);
+}
+@keyframes slideup{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.sheet-handle{width:36px;height:4px;background:var(--line);border-radius:3px;margin:0 auto 16px;}
+.sheet-title{font-family:'Archivo Black',sans-serif;font-size:17px;text-transform:uppercase;margin:0 0 18px;}
+.field{margin-bottom:14px;}
+.field label{display:block;font-size:11px;color:var(--dust-dim);text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px;font-weight:600;}
+.field input,.field select{
+  width:100%;background:var(--ink);border:1px solid var(--line);border-radius:8px;
+  padding:12px;color:var(--dust);font-size:15px;
+}
+.field-row{display:flex;gap:10px;}
+.field-row .field{flex:1;}
+.btn{
+  width:100%;padding:14px;border-radius:9px;border:none;font-weight:700;font-size:15px;
+  cursor:pointer;text-transform:uppercase;letter-spacing:0.5px;margin-top:6px;
+}
+.btn-primary{background:var(--orange);color:#fff;}
+.btn-primary:active{background:var(--orange-2);}
+.btn-secondary{background:var(--panel-2);color:var(--dust);border:1px solid var(--line);}
+.btn-danger{background:transparent;color:var(--red);border:1px solid var(--red);}
+.btn-row{display:flex;gap:10px;margin-top:6px;}
+.btn-row .btn{margin-top:0;}
+
+.qty-stepper{display:flex;align-items:center;gap:14px;justify-content:center;margin:6px 0 4px;}
+.qty-btn{
+  width:52px;height:52px;border-radius:50%;border:2px solid var(--line);background:var(--panel-2);
+  color:var(--dust);font-size:24px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;
+}
+.qty-btn:active{background:var(--orange);border-color:var(--orange);}
+.qty-val{font-family:'JetBrains Mono',monospace;font-size:32px;font-weight:700;width:96px;text-align:center;background:transparent;border:none;color:var(--dust);}
+.qty-val:focus{outline:none;border-bottom:2px solid var(--orange);}
+.qty-quick{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:2px 0 4px;}
+.qty-quick-btn{background:var(--panel-2);border:1px solid var(--line);color:var(--dust);padding:7px 12px;border-radius:16px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:'JetBrains Mono',monospace;}
+.qty-quick-btn.active{background:var(--orange);border-color:var(--orange);color:#fff;}
+
+.toast{
+  position:fixed;bottom:96px;left:50%;transform:translateX(-50%) translateY(20px);
+  background:var(--panel-2);border:1px solid var(--line);color:var(--dust);
+  padding:11px 20px;border-radius:24px;font-size:13.5px;font-weight:600;
+  opacity:0;transition:.25s;z-index:60;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,0.4);
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+.toast.err{border-color:var(--red);color:var(--red);}
+
+.hint{font-size:12px;color:var(--dust-dim);margin-top:-6px;margin-bottom:14px;line-height:1.5;}
+.conversion-hint{
+  background:rgba(255,140,26,0.1);border:1px solid rgba(255,140,26,0.35);border-radius:10px;
+  padding:10px 12px;margin:2px 0 14px;font-size:12.5px;line-height:1.5;color:var(--orange-2);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.conversion-hint-text{flex:1;}
+.conversion-hint-btn{
+  flex:none;background:var(--orange);color:#fff;border:none;border-radius:7px;
+  padding:6px 10px;font-size:11.5px;font-weight:700;white-space:nowrap;
+}
+
+.photo-zone{border:1px dashed var(--line);border-radius:10px;padding:14px;background:var(--ink);}
+.photo-upload-label{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  padding:18px 10px;cursor:pointer;text-align:center;
+}
+.photo-upload-icon{font-size:26px;}
+.photo-upload-label span:nth-child(2){font-weight:600;font-size:14px;color:var(--dust);}
+.photo-upload-hint{font-size:11px;color:var(--dust-dim);}
+.photo-preview{width:100%;max-height:220px;object-fit:cover;border-radius:8px;display:block;margin-bottom:10px;}
+.photo-remove{
+  width:100%;background:var(--panel-2);border:1px solid var(--line);color:var(--red);
+  padding:9px;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;
+}
+.name-suggest{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+.name-suggest-chip{background:var(--panel-2);border:1px solid var(--line);color:var(--dust);padding:6px 11px;border-radius:14px;font-size:12px;cursor:pointer;}
+.name-suggest-chip.active{background:var(--orange);border-color:var(--orange);color:#fff;}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+
+<div id="loading"><div class="spin"></div><div class="loadtxt">Chargement…</div></div>
+
+<!-- ===================== LOGIN ===================== -->
+<div id="login" style="display:none;">
+  <div class="stamp">Quincaillerie</div>
+  <h1 class="login-title">Code d'accès</h1>
+  <p class="login-sub">Entrez votre code PIN à 4 chiffres</p>
+  <div class="pin-dots" id="pinDots">
+    <div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div>
+  </div>
+  <div class="keypad" id="keypad"></div>
+</div>
+
+<!-- ===================== APP ===================== -->
+<div class="app" id="appRoot" style="display:none;">
+  <header>
+    <div class="hd-row">
+      <div>
+        <h1 class="hd-title">Stock</h1>
+        <div class="hd-app-actions">
+          <button type="button" class="logout-btn" id="installAppBtn" title="Installer l'application">📲 Installer</button>
+          <button type="button" class="logout-btn" id="shareAppBtn" title="Partager l'application">📤 Partager</button>
+        </div>
+      </div>
+      <div style="text-align:right;">
+        <div class="hd-role" id="roleBadge">Propriétaire</div>
+        <div class="hd-links"><button class="logout-btn" id="storeSettingsBtn" style="display:none;" title="Paramètres boutique">⚙️</button><button class="logout-btn" id="importExcelBtn">Importer Excel</button><input type="file" id="fImportExcel" accept=".xlsx,.xls,.csv" style="display:none;"><button class="logout-btn" id="exportExcelBtn">Exporter Excel</button><button class="logout-btn" id="templateItemsBtn">Modèle articles</button><button class="logout-btn" id="importItemsBtn">Importer articles</button><input type="file" id="fImportItems" accept=".xlsx,.xls,.csv" style="display:none;"><button class="logout-btn" id="importPhotosBtn">Importer photos</button><input type="file" id="fImportPhotos" accept="image/*" multiple style="display:none;"><button class="logout-btn" id="invoiceListBtn">Factures</button><button class="logout-btn" id="recapBtn">Récap stock</button><button class="logout-btn" id="historyBtn">Historique</button><button class="logout-btn" id="logoutBtn">Déconnexion</button></div>
+      </div>
+    </div>
+    <div class="stats-row">
+      <div class="stat"><div class="stat-num" id="statTotal">0</div><div class="stat-lbl">Articles</div></div>
+      <div class="stat"><div class="stat-num warn" id="statLow">0</div><div class="stat-lbl">Stock bas</div></div>
+      <div class="stat" id="statValueWrap"><div class="stat-num" id="statValue">0</div><div class="stat-lbl">Valeur (DJF)</div></div>
+      <div class="stat" id="statTonnesWrap" style="display:none;"><div class="stat-num" id="statTonnes">0</div><div class="stat-lbl">Tonnes en stock</div></div>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <div class="search-box">
+      <span class="search-icon">🔍</span>
+      <input type="text" id="searchInput" placeholder="Rechercher un article…">
+    </div>
+  </div>
+  <div class="filter-chips" id="catChips"></div>
+  <div class="filter-chips" id="subChips" style="display:none;"></div>
+
+  <div class="list" id="itemList"></div>
+
+  <button class="fab-invoice" id="fabInvoice" title="Nouvelle facture">🧾</button>
+  <button class="fab" id="fabAdd">+</button>
+</div>
+
+<!-- ===================== ITEM EDIT SHEET (owner) ===================== -->
+<div class="overlay" id="editOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title" id="editSheetTitle">Nouvel article</h2>
+    <div id="editItemReadTitle" style="display:none;font-weight:700;font-size:17px;margin-bottom:16px;color:var(--dust);"></div>
+    <div id="editIdentityFields">
+    <div class="field">
+      <label>Catégorie</label>
+      <select id="fCategory">
+        <option>Ciment</option>
+        <option>Fer &amp; Acier</option>
+        <option>Peinture</option>
+        <option>Plomberie</option>
+        <option>Électricité</option>
+        <option>Éclairage</option>
+        <option>Toiture</option>
+        <option>Outillage</option>
+        <option>Bois</option>
+        <option>Quincaillerie générale</option>
+        <option>Autre</option>
+      </select>
+    </div>
+    <div class="field" id="subcatField" style="display:none;">
+      <label>Sous-catégorie</label>
+      <select id="fSubcat"></select>
+    </div>
+    <div class="field" id="diameterField" style="display:none;">
+      <label id="diameterLabel">Diamètre (mm)</label>
+      <input type="number" id="fDiameter" list="diameterOptions" inputmode="decimal" placeholder="Ex : 32">
+      <datalist id="diameterOptions"></datalist>
+      <div class="hint">Suggestions selon le type choisi — vous pouvez aussi saisir une autre valeur.</div>
+    </div>
+    <div class="field">
+      <label>Nom de l'article</label>
+      <input type="text" id="fName" placeholder="Ex : Ciment CPA 50kg">
+      <div class="name-suggest" id="nameSuggest" style="display:none;"></div>
+      <div class="hint" id="nameSuggestHint" style="display:none;">Suggestions courantes — vous pouvez aussi taper un nom différent.</div>
+    </div>
+    <div class="field">
+      <label>Photo de l'article</label>
+      <div id="photoZone" class="photo-zone">
+        <div id="photoPreviewWrap" style="display:none;">
+          <img id="photoPreview" class="photo-preview" alt="">
+          <div class="btn-row">
+            <button type="button" id="changePhotoBtn" class="btn btn-secondary" style="flex:1;">🔄 Changer la photo</button>
+            <button type="button" id="removePhotoBtn" class="photo-remove" style="flex:1;">✕ Retirer</button>
+          </div>
+        </div>
+        <label id="photoUploadLabel" class="photo-upload-label">
+          <span class="photo-upload-icon">📷</span>
+          <span>Ajouter une photo</span>
+          <span class="photo-upload-hint">Depuis l'appareil photo ou la galerie</span>
+          <input type="file" id="fPhoto" accept="image/*" style="display:none;">
+        </label>
+      </div>
+    </div>
+    <div class="field">
+      <label>Marque <span style="font-weight:400;color:var(--dust-dim);">(optionnel)</span></label>
+      <input type="text" id="fBrand" placeholder="Ex : Sika, Legrand, Tuyauplast…">
+    </div>
+    <div class="field">
+      <label>Type de quantité</label>
+      <div class="qty-type-row">
+        <button type="button" class="qty-type-btn" id="qtyTypePiece" data-type="piece">🔢 Pièces / nombre</button>
+        <button type="button" class="qty-type-btn" id="qtyTypeBulk" data-type="bulk">⚖️ Vrac (kg, tonne…)</button>
+      </div>
+      <div class="hint">Pièces : on compte 1, 2, 3… Vrac : on pèse, même quand c'est le même article (ex : ciment en sacs un jour, en tonnes en gros une autre fois).</div>
+    </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>Prix unitaire / pièce (DJF)</label>
+        <input type="number" id="fPrice" inputmode="decimal" placeholder="0">
+      </div>
+      <div class="field">
+        <label>Unité</label>
+        <input type="text" id="fUnit" list="unitOptions" placeholder="sac, pièce, m…">
+        <datalist id="unitOptions"></datalist>
+      </div>
+    </div>
+    <div class="field">
+      <label>Prix par autre unité <span style="font-weight:400;color:var(--dust-dim);">(optionnel — modifiable à tout moment)</span></label>
+      <div class="field-row">
+        <div class="field">
+          <label>Au kg (DJF)</label>
+          <input type="number" id="fPriceKg" inputmode="decimal" placeholder="0">
+        </div>
+        <div class="field">
+          <label>À la tonne (DJF)</label>
+          <input type="number" id="fPriceTonne" inputmode="decimal" placeholder="0">
+        </div>
+        <div class="field">
+          <label>Au mètre (DJF)</label>
+          <input type="number" id="fPriceMeter" inputmode="decimal" placeholder="0">
+        </div>
+      </div>
+      <div class="hint" id="altPriceHint">Laisser à 0 = calculé automatiquement depuis le prix unitaire (une fois le poids ou la longueur renseigné ci-dessous). Ces prix restent modifiables à tout moment, indépendamment les uns des autres.</div>
+    </div>
+    <div class="field-row" id="weightLengthRow">
+      <div class="field">
+        <label>Poids d'une unité, en kg <span style="font-weight:400;color:var(--dust-dim);">(optionnel)</span></label>
+        <input type="number" id="fUnitWeightKg" inputmode="decimal" placeholder="Ex : 50">
+      </div>
+      <div class="field">
+        <label>Longueur d'une unité, en m <span style="font-weight:400;color:var(--dust-dim);">(optionnel)</span></label>
+        <input type="number" id="fUnitLengthM" inputmode="decimal" placeholder="Ex : 100">
+      </div>
+    </div>
+    <div class="hint" id="weightLengthHint">Remplissez le poids et/ou la longueur pour activer la vente en kg, tonne ou mètre en plus de la pièce, à chaque vente ou facture — le stock reste toujours exact quelle que soit l'unité utilisée. Laissez vide si l'article ne se vend que d'une seule façon.</div>
+    <div class="field">
+      <label style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <span>Majoration exceptionnelle (saisonnière)</span>
+        <button type="button" id="surgeToggleBtn" class="surge-toggle-btn">Désactivée</button>
+      </label>
+      <div id="surgeFields" style="display:none;">
+        <div class="field-row">
+          <div class="field">
+            <label>Majoration (%)</label>
+            <input type="number" id="fSurgePercent" inputmode="decimal" placeholder="Ex : 15">
+          </div>
+          <div class="field">
+            <label>Jusqu'au <span style="font-weight:400;color:var(--dust-dim);">(optionnel)</span></label>
+            <input type="date" id="fSurgeUntil">
+          </div>
+        </div>
+        <div class="hint" id="surgeHint">S'applique automatiquement à tous les prix de cet article (pièce, kg, tonne) tant qu'elle est active. Avec une date de fin, elle s'annule seule le lendemain de cette date — sinon, désactivez-la manuellement ici.</div>
+      </div>
+    </div>
+    <div class="field" id="fStockTotalWrap" style="margin-bottom:8px;">
+      <label>Stock actuel — total</label>
+      <div class="hint" id="fStockTotalPreview" style="font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:700;color:var(--orange);margin-top:2px;">0</div>
+    </div>
+    <div class="field-row">
+      <div class="field" id="fStockTonneWrap">
+        <label>Tonne</label>
+        <input type="number" id="fStockTonne" inputmode="decimal" step="any" placeholder="0">
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>Pièce / unité<span id="fStockPieceExtraLbl"></span></label>
+        <input type="number" id="fStock" inputmode="decimal" step="any" placeholder="0">
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field" id="fStockKgWrap">
+        <label>Kg (en plus, si besoin)</label>
+        <input type="number" id="fStockKg" inputmode="decimal" step="any" placeholder="0">
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field" id="fStockMeterWrap">
+        <label>Mètre</label>
+        <input type="number" id="fStockMeter" inputmode="decimal" step="any" placeholder="0">
+      </div>
+    </div>
+    <div class="hint" id="fStockHint">Renseignez la tonne (grosses quantités livrées en vrac), les pièces restantes, et les kilos en plus si besoin — les 3 s'additionnent pour former le stock total affiché ci-dessus.</div>
+    <div class="field-row">
+      <div class="field">
+        <label>Seuil d'alerte</label>
+        <input type="number" id="fMinStock" inputmode="decimal" step="any" placeholder="5">
+      </div>
+      <div class="field">
+        <label>Unité du seuil</label>
+        <select id="fMinStockUnit">
+          <option value="base" id="fMinStockUnitBaseOpt">Pièces / unité</option>
+          <option value="kg">Kg</option>
+          <option value="tonne">Tonne</option>
+          <option value="metre">Mètre</option>
+        </select>
+      </div>
+    </div>
+    <div id="conversionHint" class="conversion-hint" style="display:none;"></div>
+    <div class="hint" id="thresholdHint">Le seuil d'alerte déclenche le badge « stock bas » quand la quantité passe en dessous — précisez s'il s'agit de pièces, kg, tonne ou mètre.</div>
+    <button class="btn btn-primary" id="saveItemBtn">Enregistrer</button>
+    <div class="btn-row">
+      <button class="btn btn-danger" id="deleteItemBtn" style="display:none;">Supprimer</button>
+      <button class="btn btn-secondary" id="cancelEditBtn">Annuler</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== SELL / RESTOCK SHEET ===================== -->
+<div class="overlay" id="sellOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <img id="sellItemPhoto" class="photo-preview" style="display:none;max-height:160px;" alt="">
+    <h2 class="sheet-title" id="sellSheetTitle">Vendre</h2>
+    <p class="login-sub" id="sellItemInfo" style="margin-bottom:8px;"></p>
+    <div class="unit-pick-row" id="sellUnitPickRow" style="display:none;"></div>
+    <div class="qty-stepper" id="qtyStepperRow">
+      <button class="qty-btn" id="qtyMinus">−</button>
+      <input type="number" class="qty-val" id="qtyVal" inputmode="decimal" step="any">
+      <button class="qty-btn" id="qtyPlus">+</button>
+    </div>
+    <div class="qty-quick" id="qtyQuick"></div>
+    <div class="field-row" id="restockComboRow" style="display:none;margin-top:4px;">
+      <div class="field">
+        <label>Tonnes</label>
+        <input type="number" id="restockTonneVal" inputmode="decimal" step="any" placeholder="0">
+      </div>
+      <div class="field">
+        <label id="restockPieceLbl">Pièces</label>
+        <input type="number" id="restockPieceVal" inputmode="decimal" step="any" placeholder="0">
+      </div>
+    </div>
+    <p class="hint" style="text-align:center;margin-top:10px;" id="sellTotalTxt"></p>
+    <div class="btn-row" style="margin-top:12px;">
+      <button class="btn btn-secondary" id="restockBtn">+ Réassort</button>
+      <button class="btn btn-primary" id="confirmSellBtn">Confirmer la vente</button>
+    </div>
+    <button class="btn btn-secondary" id="editFromSellBtn" style="margin-top:8px;">✏️ Modifier l'article / la photo</button>
+    <button class="btn btn-secondary" id="cancelSellBtn" style="margin-top:8px;">Annuler</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- ===================== HISTORY SHEET ===================== -->
+<div class="overlay" id="historyOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title">Historique</h2>
+    <div class="hist-filters">
+      <button class="chip active" data-hf="all">Tout</button>
+      <button class="chip" data-hf="supply">Réassorts</button>
+      <button class="chip" data-hf="depleted">Ventes</button>
+    </div>
+    <div id="historyList"></div>
+    <button class="btn btn-secondary" id="closeHistoryBtn" style="margin-top:14px;">Fermer</button>
+  </div>
+</div>
+
+<!-- ===================== PHOTO BULK IMPORT SUMMARY ===================== -->
+<div class="overlay" id="photoImportOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title">Photos importées</h2>
+    <p class="login-sub" id="photoImportTxt" style="margin-bottom:10px;"></p>
+    <div id="photoImportMatchedList"></div>
+    <div id="photoImportUnmatchedWrap" style="display:none;">
+      <h3 style="font-size:13px;color:var(--red);margin:14px 0 6px;">Fichiers non reconnus</h3>
+      <div id="photoImportUnmatchedList" class="hint"></div>
+    </div>
+    <button class="btn btn-primary" id="closePhotoImportBtn" style="margin-top:14px;">Terminer</button>
+  </div>
+</div>
+
+<!-- ===================== EXCEL IMPORT SUMMARY ===================== -->
+<div class="overlay" id="importSummaryOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title">Import Excel — résumé</h2>
+    <p class="login-sub" id="importSummaryTxt" style="margin-bottom:10px;"></p>
+    <div id="importUpdatedList"></div>
+    <div id="importAddedWrap" style="display:none;">
+      <h3 style="font-size:13px;color:var(--dust-dim);margin:14px 0 6px;">Nouveaux articles — ajoutez une photo (facultatif)</h3>
+      <div id="importAddedList"></div>
+    </div>
+    <div id="importErrorsWrap" style="display:none;">
+      <h3 style="font-size:13px;color:var(--red);margin:14px 0 6px;">Lignes ignorées</h3>
+      <div id="importErrorsList" class="hint"></div>
+    </div>
+    <button class="btn btn-primary" id="closeImportSummaryBtn" style="margin-top:14px;">Terminer</button>
+  </div>
+</div>
+
+<!-- ===================== INSTALL APP INSTRUCTIONS ===================== -->
+<div class="overlay" id="installInstructionsOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title">Installer l'application</h2>
+    <div class="hint" style="margin-top:-8px;">Votre navigateur ne propose pas l'installation automatique ici (souvent parce que le fichier a été ouvert depuis les téléchargements plutôt qu'un site web). Vous pouvez tout de même l'ajouter à votre écran d'accueil :</div>
+    <div class="field">
+      <label>Sur Android (Chrome)</label>
+      <div class="hint" style="margin-top:2px;">Menu ⋮ en haut à droite → « Ajouter à l'écran d'accueil » (ou « Installer l'application » si proposé).</div>
+    </div>
+    <div class="field">
+      <label>Sur iPhone (Safari)</label>
+      <div class="hint" style="margin-top:2px;">Bouton Partager (carré avec flèche) en bas → « Sur l'écran d'accueil ».</div>
+    </div>
+    <div class="hint">Pour une vraie installation avec icône propre et fonctionnement hors-ligne, il est préférable d'héberger ce fichier sur un site web (même gratuit, ex. Netlify ou GitHub Pages) plutôt que de l'ouvrir depuis les téléchargements.</div>
+    <button class="btn btn-secondary" id="closeInstallInstructionsBtn" style="margin-top:14px;">Fermer</button>
+  </div>
+</div>
+
+<!-- ===================== STOCK RECAP ===================== -->
+<div class="overlay" id="recapOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title">Récap stock</h2>
+    <p class="login-sub" id="recapTotal" style="margin-bottom:6px;"></p>
+    <div class="filter-chips" id="recapCatChips"></div>
+    <div class="filter-chips" id="recapSubChips" style="display:none;"></div>
+    <div id="recapList" style="margin-top:8px;"></div>
+    <button class="btn btn-secondary" id="closeRecapBtn" style="margin-top:14px;">Fermer</button>
+  </div>
+</div>
+
+<!-- ===================== INVOICE LIST ===================== -->
+<div class="overlay" id="invoiceListOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title">Factures</h2>
+    <div class="filter-chips" id="invoiceTabChips">
+      <button type="button" class="chip active" data-invtab="original">Factures</button>
+      <button type="button" class="chip" data-invtab="modified">Modifiées</button>
+    </div>
+    <div class="field">
+      <input type="text" id="invoiceSearchInput" placeholder="Rechercher par client…">
+    </div>
+    <div id="invoiceListWrap"></div>
+    <button class="btn btn-primary" id="newInvoiceFromListBtn">🧾 Nouvelle facture</button>
+    <button class="btn btn-secondary" id="closeInvoiceListBtn" style="margin-top:8px;">Fermer</button>
+  </div>
+</div>
+
+<!-- ===================== STORE SETTINGS (owner) ===================== -->
+<div class="overlay" id="storeSettingsOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title">Ma boutique</h2>
+    <div class="hint" style="margin-top:-8px;">Ces informations apparaissent en haut de chaque facture (logo, nom, téléphone à appeler).</div>
+    <div class="field">
+      <label>Logo de la boutique</label>
+      <div id="storeLogoZone" class="photo-zone">
+        <div id="storeLogoPreviewWrap" style="display:none;">
+          <img id="storeLogoPreview" class="photo-preview" style="max-height:140px;object-fit:contain;background:#fff;" alt="">
+          <div class="btn-row">
+            <button type="button" id="changeStoreLogoBtn" class="btn btn-secondary" style="flex:1;">🔄 Changer le logo</button>
+            <button type="button" id="removeStoreLogoBtn" class="photo-remove" style="flex:1;">✕ Retirer</button>
+          </div>
+        </div>
+        <label id="storeLogoUploadLabel" class="photo-upload-label">
+          <span class="photo-upload-icon">🏪</span>
+          <span>Ajouter un logo</span>
+          <span class="photo-upload-hint">Depuis l'appareil photo ou la galerie</span>
+          <input type="file" id="fStoreLogo" accept="image/*" style="display:none;">
+        </label>
+      </div>
+    </div>
+    <div class="field">
+      <label>Nom de la boutique</label>
+      <input type="text" id="storeName" placeholder="Ex : Quincaillerie Al-Amin">
+    </div>
+    <div class="field">
+      <label>Téléphone</label>
+      <input type="tel" id="storePhone" placeholder="77 XX XX XX">
+    </div>
+    <button class="btn btn-primary" id="saveStoreSettingsBtn">Enregistrer</button>
+    <button class="btn btn-secondary" id="closeStoreSettingsBtn" style="margin-top:8px;">Fermer</button>
+  </div>
+</div>
+
+<!-- ===================== INVOICE CREATE ===================== -->
+<div class="overlay" id="invoiceOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title" id="invoiceSheetTitle">Nouvelle facture</h2>
+    <div class="field-row">
+      <div class="field">
+        <label>Client <span style="font-weight:400;color:var(--dust-dim);">(optionnel)</span></label>
+        <input type="text" id="invClientName" placeholder="Nom du client">
+      </div>
+      <div class="field">
+        <label>Téléphone <span style="font-weight:400;color:var(--dust-dim);">(optionnel)</span></label>
+        <input type="tel" id="invClientPhone" placeholder="77 XX XX XX">
+      </div>
+    </div>
+    <div class="field inv-search-wrap">
+      <label>Ajouter un article</label>
+      <input type="text" id="invItemSearch" placeholder="Rechercher un article du stock…" autocomplete="off">
+      <div class="inv-search-results" id="invSearchResults" style="display:none;"></div>
+    </div>
+    <div id="invLinesWrap">
+      <div class="inv-empty-hint" id="invLinesEmpty">Aucun article ajouté pour l'instant.</div>
+    </div>
+    <div class="inv-total-row">
+      <div class="inv-total-lbl">Total</div>
+      <div class="inv-total-val" id="invTotalVal">0 DJF</div>
+    </div>
+    <div class="field">
+      <label>Mode de paiement</label>
+      <div class="pay-chips" id="invPayChips"></div>
+    </div>
+    <div class="field">
+      <label>Note <span style="font-weight:400;color:var(--dust-dim);">(optionnel)</span></label>
+      <input type="text" id="invNote" placeholder="Ex : livraison chantier, remise…">
+    </div>
+    <button class="btn btn-primary" id="createInvoiceBtn">Créer la facture</button>
+    <button class="btn btn-secondary" id="cancelInvoiceBtn" style="margin-top:8px;">Annuler</button>
+  </div>
+</div>
+
+<!-- ===================== INVOICE VIEW / SHARE ===================== -->
+<div class="overlay" id="invoiceViewOverlay">
+  <div class="sheet" id="invoiceViewSheet">
+    <div class="sheet-handle"></div>
+    <div class="inv-view-head">
+      <img id="ivLogo" src="" alt="" style="display:none;max-height:64px;max-width:180px;object-fit:contain;background:#fff;border-radius:6px;margin:0 auto 8px;">
+      <div class="inv-view-brand" id="ivBrand">Quincaillerie</div>
+      <a id="ivStorePhone" href="#" style="display:none;font-size:12.5px;color:var(--orange-2);text-decoration:none;">📞 <span id="ivStorePhoneTxt"></span></a>
+      <div class="inv-view-num" id="ivNum"></div>
+      <div id="ivEditedBadge" style="display:none;margin-top:4px;">
+        <span class="edited-badge">MODIFIÉE</span>
+        <span class="hint" id="ivEditedAt" style="display:inline;margin:0 0 0 6px;"></span>
+        <button type="button" id="ivShowOriginalBtn" style="background:none;border:none;color:var(--orange-2);font-size:11.5px;text-decoration:underline;cursor:pointer;margin-left:6px;padding:0;">Voir l'original</button>
+      </div>
+    </div>
+    <div class="inv-view-meta">
+      <div id="ivDate"></div>
+      <div id="ivClient"></div>
+    </div>
+    <div id="ivRows"></div>
+    <div id="ivOriginalWrap" style="display:none;background:var(--ink);border:1px dashed var(--line);border-radius:8px;padding:10px;margin:8px 0;">
+      <div class="hint" style="margin-top:0;font-weight:700;color:var(--dust);">Version originale (avant modification)</div>
+      <div id="ivOriginalRows"></div>
+      <div class="hint" id="ivOriginalTotal" style="text-align:right;font-weight:700;"></div>
+    </div>
+    <div class="inv-total-row">
+      <div class="inv-total-lbl">Total</div>
+      <div class="inv-total-val" id="ivTotal"></div>
+    </div>
+    <div class="inv-view-meta" style="border-bottom:none;margin-top:2px;">
+      <div id="ivPayment"></div>
+      <div id="ivRole"></div>
+    </div>
+    <div id="ivNoteWrap" style="display:none;" class="hint"></div>
+    <div class="inv-share-row">
+      <button class="inv-share-btn wa" id="ivShareWhatsapp">💬 WhatsApp</button>
+      <button class="inv-share-btn" id="ivShareEmail">✉️ Email</button>
+      <button class="inv-share-btn" id="ivSaveImage">🖼️ Image</button>
+      <button class="inv-share-btn" id="ivPrint">🖨️ PDF / Imprimer</button>
+    </div>
+    <button class="btn btn-secondary" id="ivEditBtn" style="margin-top:10px;display:none;">✏️ Modifier la facture</button>
+    <button class="btn btn-secondary" id="closeInvoiceViewBtn" style="margin-top:8px;">Fermer</button>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   LOCAL-FIRST STORAGE — data is saved in this browser/device only
+   (localStorage), no server or account needed. Works fully offline.
+   Note: data does NOT sync between devices — each phone/tablet that
+   opens this file has its own separate stock. If you later want the
+   owner's and cashier's devices to share one live stock count, this
+   can be upgraded to Firebase (say the word and I'll wire it in).
+
+   Some browsers block localStorage entirely for files opened via
+   content:// / file:// links. safeStorage below detects that and
+   falls back to an in-memory store instead of throwing, so the app
+   always starts — it just won't persist between sessions in that case.
+============================================================ */
+const $ = id => document.getElementById(id);
+const fmt = n => Math.round(n).toLocaleString('fr-FR');
+
+const memoryStore = {};
+let storageWorks = true;
+try{
+  localStorage.setItem('__sq_test__','1');
+  localStorage.removeItem('__sq_test__');
+}catch(e){ storageWorks = false; }
+
+const safeStorage = {
+  getItem(key){
+    if(storageWorks){ try{ return localStorage.getItem(key); }catch(e){} }
+    return Object.prototype.hasOwnProperty.call(memoryStore,key) ? memoryStore[key] : null;
+  },
+  setItem(key,val){
+    if(storageWorks){ try{ localStorage.setItem(key,val); return; }catch(e){} }
+    memoryStore[key] = val;
+  },
+  removeItem(key){
+    if(storageWorks){ try{ localStorage.removeItem(key); return; }catch(e){} }
+    delete memoryStore[key];
+  }
+};
+
+const STORAGE_KEY = 'sq_items_v1';
+
+function loadItemsFromStorage(){
+  try{
+    const raw = safeStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  }catch(e){ return []; }
+}
+function saveItemsToStorage(){
+  try{
+    safeStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  }catch(e){
+    toast("Stockage plein — essayez une photo plus légère ou supprimez d'anciennes photos", true);
+  }
+}
+
+/* ---- Movement stockHistory: every supply (réassort) and depletion (vente) ---- */
+const HISTORY_KEY = 'sq_history_v1';
+let stockHistory = [];
+function loadHistory(){
+  try{
+    const raw = safeStorage.getItem(HISTORY_KEY);
+    stockHistory = raw ? JSON.parse(raw) : [];
+  }catch(e){ stockHistory = []; }
+}
+function saveHistory(){
+  try{ safeStorage.setItem(HISTORY_KEY, JSON.stringify(stockHistory)); }
+  catch(e){ /* stockHistory is best-effort; don't block stock updates on it */ }
+}
+function recordMovement(item, type, qty, stockAfter, invoiceNumber, soldAs){
+  stockHistory.unshift({
+    id: genId(),
+    itemId: item.id,
+    itemName: item.name,
+    category: item.category,
+    unit: item.unit,
+    type, // 'supply' | 'depleted'
+    qty,
+    soldAs: soldAs || null, // e.g. " (2 kg)" — how it was actually transacted, when different from the base unit
+    stockAfter,
+    role: currentRole,
+    at: Date.now(),
+    invoiceNumber: invoiceNumber || null
+  });
+  if(stockHistory.length > 500) stockHistory.length = 500;
+  saveHistory();
+}
+
+/* ---- Invoices: cashier/owner facturation, one entry per sale created via the 🧾 flow ---- */
+const INVOICES_KEY = 'sq_invoices_v1';
+const INVOICE_SEQ_KEY = 'sq_invoice_seq_v1';
+let invoices = [];
+function loadInvoices(){
+  try{
+    const raw = safeStorage.getItem(INVOICES_KEY);
+    invoices = raw ? JSON.parse(raw) : [];
+  }catch(e){ invoices = []; }
+}
+function saveInvoices(){
+  try{ safeStorage.setItem(INVOICES_KEY, JSON.stringify(invoices)); }
+  catch(e){ toast("Stockage plein — impossible d'enregistrer la facture", true); }
+}
+function nextInvoiceNumber(){
+  let seq = 0;
+  try{ seq = parseInt(safeStorage.getItem(INVOICE_SEQ_KEY) || '0', 10) || 0; }catch(e){}
+  seq += 1;
+  safeStorage.setItem(INVOICE_SEQ_KEY, String(seq));
+  const d = new Date();
+  const ymd = d.getFullYear().toString() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0');
+  return `FAC-${ymd}-${String(seq).padStart(3,'0')}`;
+}
+
+/* ---- Store identity (name/phone/logo) shown on every invoice, so a
+   client can tap-to-call the shop straight from the invoice or from a
+   WhatsApp/email copy of it. Owner-only to edit. ---- */
+const STORE_INFO_KEY = 'sq_store_info_v1';
+let storeInfo = { name:'', phone:'', logo:null };
+function loadStoreInfo(){
+  try{
+    const raw = safeStorage.getItem(STORE_INFO_KEY);
+    storeInfo = raw ? JSON.parse(raw) : { name:'', phone:'', logo:null };
+  }catch(e){ storeInfo = { name:'', phone:'', logo:null }; }
+}
+function saveStoreInfo(){
+  try{ safeStorage.setItem(STORE_INFO_KEY, JSON.stringify(storeInfo)); }
+  catch(e){ toast("Stockage plein — impossible d'enregistrer le logo", true); }
+}
+
+/* PIN codes — change these before deploying.
+   Owner (Propriétaire): full access, set prices, edit/delete, see totals.
+   Cashier (Caissier): can sell (reduce stock) and restock, cannot edit price/delete. */
+const PINS = {
+  "1234": "owner",
+  "5678": "cashier"
+};
+
+let currentRole = null;
+let items = [];
+let activeCategory = "Tous";
+let activeSubcategory = "Tous";
+let searchTerm = "";
+let editingItemId = null;
+let currentQtyType = 'piece'; // 'piece' (compter 1,2,3…) or 'bulk' (peser en kg/tonne) — explicit, set via the item-form toggle
+let pendingPhoto = null; // dataURL of the (compressed) photo currently in the edit sheet, or null
+
+function compressImage(file, maxSize, quality){
+  return new Promise((resolve, reject)=>{
+    const reader = new FileReader();
+    reader.onerror = ()=> reject(new Error("Lecture du fichier impossible"));
+    reader.onload = ()=>{
+      const img = new Image();
+      img.onerror = ()=> reject(new Error("Image invalide"));
+      img.onload = ()=>{
+        let w = img.width, h = img.height;
+        if(w > h && w > maxSize){ h = Math.round(h * maxSize/w); w = maxSize; }
+        else if(h > maxSize){ w = Math.round(w * maxSize/h); h = maxSize; }
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function setPhotoPreview(dataUrl){
+  pendingPhoto = dataUrl;
+  if(dataUrl){
+    $('photoPreview').src = dataUrl;
+    $('photoPreviewWrap').style.display = 'block';
+    $('photoUploadLabel').style.display = 'none';
+  } else {
+    $('photoPreviewWrap').style.display = 'none';
+    $('photoUploadLabel').style.display = 'flex';
+    $('fPhoto').value = '';
+  }
+}
+
+$('fPhoto').onchange = async (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  try{
+    const compressed = await compressImage(file, 640, 0.72);
+    setPhotoPreview(compressed);
+  }catch(err){
+    toast("Impossible de charger la photo", true);
+  }
+};
+$('removePhotoBtn').onclick = ()=> setPhotoPreview(null);
+$('changePhotoBtn').onclick = ()=> $('fPhoto').click();
+let sellingItem = null;
+let sellMode = "sell"; // sell | restock
+let qty = 1;
+
+function toast(msg, err){
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.toggle('err', !!err);
+  t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 2200);
+}
+
+/* ---------------- INSTALL / SHARE THE APP ----------------
+   True installable-PWA behaviour (home-screen icon, offline support, no
+   browser chrome) needs the page served over HTTPS — a service worker
+   can't register from a local file opened out of Downloads, since that's
+   not a "secure context" as far as the browser is concerned. Once this is
+   hosted (e.g. GitHub Pages), the registration below actually activates,
+   and the native install prompt below will fire for real. */
+if('serviceWorker' in navigator && (location.protocol==='https:' || location.hostname==='localhost')){
+  window.addEventListener('load', ()=>{
+    navigator.serviceWorker.register('sw.js').catch(()=>{ /* non-fatal — app still works without it */ });
+  });
+}
+let deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', (e)=>{
+  e.preventDefault();
+  deferredInstallPrompt = e;
+});
+$('installAppBtn').onclick = async ()=>{
+  if(deferredInstallPrompt){
+    deferredInstallPrompt.prompt();
+    try{
+      const choice = await deferredInstallPrompt.userChoice;
+      if(choice.outcome==='accepted') toast('Application installée !');
+    }catch(e){}
+    deferredInstallPrompt = null;
+  } else {
+    $('installInstructionsOverlay').classList.add('show');
+  }
+};
+$('closeInstallInstructionsBtn').onclick = ()=> $('installInstructionsOverlay').classList.remove('show');
+
+$('shareAppBtn').onclick = async ()=>{
+  try{
+    const html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+    const blob = new Blob([html], {type:'text/html'});
+    const file = new File([blob], 'stock-quincaillerie.html', {type:'text/html'});
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file], title:'Stock Quincaillerie', text:"Application de gestion de stock — ouvrez le fichier dans Chrome pour l'utiliser."});
+      return;
+    }
+    if(navigator.share){
+      await navigator.share({title:'Stock Quincaillerie', text:"Application de gestion de stock. Demandez-moi le fichier stock-quincaillerie.html pour l'installer."});
+      return;
+    }
+    toast("Le partage direct n'est pas supporté ici — envoyez le fichier .html manuellement via WhatsApp/email depuis votre gestionnaire de fichiers.", true);
+  }catch(err){
+    if(err.name !== 'AbortError') toast("Partage impossible : "+err.message, true);
+  }
+};
+
+/* ---------------- AUTH / PIN ---------------- */
+let pinBuffer = "";
+function buildKeypad(){
+  const keys = ["1","2","3","4","5","6","7","8","9","","0","⌫"];
+  const kp = $('keypad');
+  kp.innerHTML = "";
+  keys.forEach(k=>{
+    const b = document.createElement('button');
+    if(k===""){ b.className="key ghost"; b.disabled=true; }
+    else if(k==="⌫"){ b.className="key ghost"; b.textContent=k; b.onclick=()=>{pinBuffer=pinBuffer.slice(0,-1); updateDots();}; }
+    else { b.className="key"; b.textContent=k; b.onclick=()=>pressDigit(k); }
+    kp.appendChild(b);
+  });
+}
+function updateDots(){
+  const dots = document.querySelectorAll('.pin-dot');
+  dots.forEach((d,i)=>{
+    d.classList.toggle('filled', i < pinBuffer.length);
+    d.classList.remove('err');
+  });
+}
+function pressDigit(d){
+  if(pinBuffer.length>=4) return;
+  pinBuffer += d;
+  updateDots();
+  if(pinBuffer.length===4){
+    setTimeout(()=>checkPin(), 120);
+  }
+}
+function checkPin(){
+  const role = PINS[pinBuffer];
+  if(role){
+    currentRole = role;
+    safeStorage.setItem('sq_role', role);
+    enterApp();
+  } else {
+    document.querySelectorAll('.pin-dot').forEach(d=>d.classList.add('err'));
+    setTimeout(()=>{ pinBuffer=""; updateDots(); }, 400);
+  }
+}
+
+function enterApp(){
+  $('login').style.display='none';
+  $('appRoot').style.display='flex';
+  const badge = $('roleBadge');
+  if(currentRole==='owner'){
+    badge.textContent='Propriétaire';
+    badge.classList.remove('cashier');
+    $('fabAdd').style.display='flex';
+    $('statValueWrap').style.display='block';
+    $('storeSettingsBtn').style.display='inline';
+    $('importExcelBtn').style.display='inline';
+    $('exportExcelBtn').style.display='inline';
+    $('templateItemsBtn').style.display='inline';
+    $('importItemsBtn').style.display='inline';
+    $('importPhotosBtn').style.display='inline';
+  } else {
+    badge.textContent='Caissier';
+    badge.classList.add('cashier');
+    $('fabAdd').style.display='none';
+    $('statValueWrap').style.display='none';
+    $('storeSettingsBtn').style.display='none';
+    $('importExcelBtn').style.display='none';
+    $('exportExcelBtn').style.display='none';
+    $('templateItemsBtn').style.display='none';
+    $('importItemsBtn').style.display='none';
+    $('importPhotosBtn').style.display='none';
+  }
+}
+
+$('logoutBtn').onclick = ()=>{
+  currentRole = null;
+  safeStorage.removeItem('sq_role');
+  pinBuffer=""; updateDots();
+  $('appRoot').style.display='none';
+  $('login').style.display='flex';
+};
+
+/* ---------------- DATA ---------------- */
+function refreshUI(){
+  items.sort((a,b)=> (a.name||'').localeCompare(b.name||''));
+  renderCategoryChips();
+  renderList();
+  renderStats();
+}
+function listenItems(){
+  items = loadItemsFromStorage();
+  loadHistory();
+  loadInvoices();
+  loadStoreInfo();
+  refreshUI();
+}
+function genId(){
+  return 'it_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2,8);
+}
+
+const CATS = ["Ciment","Fer & Acier","Peinture","Plomberie","Électricité","Éclairage","Toiture","Outillage","Bois","Quincaillerie générale","Autre"];
+
+const CAT_META = {
+  "Ciment": {icon:"🧱", cls:"cat-ciment"},
+  "Fer & Acier": {icon:"🔩", cls:"cat-fer"},
+  "Peinture": {icon:"🎨", cls:"cat-peinture"},
+  "Plomberie": {icon:"🚰", cls:"cat-plomberie"},
+  "Électricité": {icon:"⚡", cls:"cat-electricite"},
+  "Éclairage": {icon:"💡", cls:"cat-eclairage"},
+  "Toiture": {icon:"🏠", cls:"cat-toiture"},
+  "Outillage": {icon:"🔧", cls:"cat-outillage"},
+  "Bois": {icon:"🪵", cls:"cat-bois"},
+  "Quincaillerie générale": {icon:"🧰", cls:"cat-quincaillerie"},
+  "Autre": {icon:"📦", cls:"cat-autre"}
+};
+function catMeta(cat){ return CAT_META[cat] || CAT_META["Autre"]; }
+
+/* ---- Subcategories: per-category options with their own icon, e.g.
+   Plomberie -> pipe/fitting shapes, Fer & Acier -> bar shapes + diameter,
+   Électricité -> switches, sockets, bulbs, etc. ---- */
+const SUBCATS = {
+  "Ciment": [
+    {name:"Ciment CPA 42.5", icon:"🧱"},
+    {name:"Ciment CPJ 32.5", icon:"🧱"},
+    {name:"Chaux", icon:"⚪"},
+    {name:"Mortier prêt à l'emploi", icon:"🪣"},
+    {name:"Enduit / Crépi", icon:"▦"},
+    {name:"Colle carrelage", icon:"🧩"},
+    {name:"Sable", icon:"🏖️"},
+    {name:"Gravier", icon:"🪨"}
+  ],
+  "Fer & Acier": [
+    {name:"Fer rond", icon:"⚫"},
+    {name:"Fer carré", icon:"⬛"},
+    {name:"Fer plat", icon:"▬"},
+    {name:"Cornière (L)", icon:"L"},
+    {name:"Tube carré", icon:"⬜"},
+    {name:"Treillis soudé", icon:"#️⃣"}
+  ],
+  "Peinture": [
+    {name:"Peinture à l'eau (vinylique)", icon:"💧"},
+    {name:"Peinture à l'huile (glycéro)", icon:"🛢️"},
+    {name:"Peinture anti-rouille", icon:"🛡️"},
+    {name:"Sous-couche / Primaire", icon:"⬜"},
+    {name:"Vernis", icon:"✨"},
+    {name:"Diluant / White spirit", icon:"🧪"},
+    {name:"Pinceau", icon:"🖌️"},
+    {name:"Rouleau", icon:"〰️"}
+  ],
+  "Plomberie": [
+    {name:"Tuyau droit", icon:"➖"},
+    {name:"Coude 90° (L)", icon:"L"},
+    {name:"Té (T)", icon:"T"},
+    {name:"Raccord union", icon:"🔗"},
+    {name:"Réduction", icon:"🔻"},
+    {name:"Robinet", icon:"🚰"},
+    {name:"Siphon", icon:"🌀"},
+    {name:"Bouchon", icon:"🧢"},
+    {name:"Collier de fixation", icon:"📎"}
+  ],
+  "Électricité": [
+    {name:"Interrupteur", icon:"🔘"},
+    {name:"Prise", icon:"🔌"},
+    {name:"Ampoule / Lampe", icon:"💡"},
+    {name:"Disjoncteur", icon:"🎛️"},
+    {name:"Alarme", icon:"🚨"},
+    {name:"Câble / Fil", icon:"🧵"},
+    {name:"Douille", icon:"🔅"},
+    {name:"Multiprise", icon:"🔀"}
+  ],
+  "Éclairage": [
+    {name:"Ampoule LED", icon:"💡"},
+    {name:"Ampoule halogène", icon:"🔆"},
+    {name:"Néon / Tube fluorescent", icon:"▭"},
+    {name:"Spot encastrable", icon:"⚪"},
+    {name:"Lustre / Suspension", icon:"🌟"},
+    {name:"Projecteur extérieur", icon:"🔦"},
+    {name:"Douille / Support", icon:"🔅"}
+  ],
+  "Toiture": [
+    {name:"Tôle ondulée", icon:"〰️"},
+    {name:"Bac acier", icon:"🟫"},
+    {name:"Tuile", icon:"🟧"},
+    {name:"Faîtière", icon:"⌒"},
+    {name:"Gouttière", icon:"🌊"},
+    {name:"Isolant toiture", icon:"🛡️"},
+    {name:"Vis / clou de toiture", icon:"📌"}
+  ],
+  "Outillage": [
+    {name:"Marteau", icon:"🔨"},
+    {name:"Tournevis", icon:"🪛"},
+    {name:"Perceuse / Visseuse", icon:"🛠️"},
+    {name:"Scie", icon:"🪚"},
+    {name:"Pince", icon:"🗜️"},
+    {name:"Clé (molette / plate)", icon:"🔧"},
+    {name:"Niveau à bulle", icon:"📐"},
+    {name:"Mètre ruban", icon:"📏"}
+  ],
+  "Bois": [
+    {name:"Planche", icon:"🪵"},
+    {name:"Contreplaqué", icon:"🟫"},
+    {name:"Poutre / Chevron", icon:"▬"},
+    {name:"Panneau MDF / OSB", icon:"⬛"},
+    {name:"Latte", icon:"▌"},
+    {name:"Bois de coffrage", icon:"🟤"}
+  ],
+  "Quincaillerie générale": [
+    {name:"Clou standard", icon:"📌"},
+    {name:"Clou tête plate", icon:"📍"},
+    {name:"Clou galvanisé", icon:"🧷"},
+    {name:"Pointe béton", icon:"🪨"},
+    {name:"Vis", icon:"🔩"},
+    {name:"Boulons & écrous", icon:"⚙️"},
+    {name:"Chevilles", icon:"🔘"},
+    {name:"Rondelles", icon:"⭕"},
+    {name:"Agrafes", icon:"📎"}
+  ]
+};
+
+/* ---- Item name suggestions per subcategory: a starting catalog of the
+   specific variants a Djibouti quincaillerie commonly stocks. Shown as
+   tappable chips under the Name field — tapping one fills the name, but
+   the field always stays free text, so anything not listed can just be
+   typed. Keyed by subcategory name (unique across SUBCATS above). ---- */
+const ITEM_NAME_SUGGESTIONS = {
+  "Ciment CPA 42.5": ["Ciment CPA 42.5 - sac 50kg"],
+  "Ciment CPJ 32.5": ["Ciment CPJ 32.5 - sac 50kg"],
+  "Chaux": ["Chaux hydraulique - sac 25kg","Chaux vive - sac 25kg"],
+  "Mortier prêt à l'emploi": ["Mortier de pose - sac 25kg","Mortier de jointoiement - sac 25kg"],
+  "Enduit / Crépi": ["Enduit de façade - sac 25kg","Crépi taloché - sac 25kg"],
+  "Colle carrelage": ["Colle carrelage standard - sac 25kg","Colle carrelage flexible - sac 25kg"],
+  "Sable": ["Sable fin - tonne","Sable de construction - tonne"],
+  "Gravier": ["Gravier 5/15 - tonne","Gravier 15/25 - tonne"],
+
+  "Fer rond": ["Fer rond Ø8","Fer rond Ø10","Fer rond Ø12","Fer rond Ø14","Fer rond Ø16"],
+  "Fer carré": ["Fer carré 20x20","Fer carré 25x25"],
+  "Fer plat": ["Fer plat 25x5","Fer plat 40x5"],
+  "Cornière (L)": ["Cornière 25x25x3","Cornière 40x40x4"],
+  "Tube carré": ["Tube carré 20x20","Tube carré 40x40"],
+  "Treillis soudé": ["Treillis soudé 150x150"],
+
+  "Peinture à l'eau (vinylique)": ["Peinture vinylique blanche - 20L","Peinture vinylique couleur - 4L","Peinture vinylique couleur - 20L"],
+  "Peinture à l'huile (glycéro)": ["Peinture glycéro blanche - 4L","Peinture glycéro couleur - 4L"],
+  "Peinture anti-rouille": ["Antirouille rouge - 1L","Antirouille gris - 4L"],
+  "Sous-couche / Primaire": ["Primaire d'accrochage - 4L","Sous-couche blanche - 20L"],
+  "Vernis": ["Vernis bois mat - 1L","Vernis bois brillant - 1L"],
+  "Diluant / White spirit": ["White spirit - 1L","White spirit - 5L"],
+  "Pinceau": ["Pinceau 1 pouce","Pinceau 2 pouces","Pinceau 4 pouces"],
+  "Rouleau": ["Rouleau à peindre 18cm","Rouleau à peindre 23cm"],
+
+  "Tuyau droit": ["Tuyau PVC Ø20 - 3m","Tuyau PVC Ø32 - 3m","Tuyau PVC Ø110 - 3m"],
+  "Coude 90° (L)": ["Coude PVC 90° Ø20","Coude PVC 90° Ø32","Coude PVC 90° Ø110"],
+  "Té (T)": ["Té PVC Ø20","Té PVC Ø32","Té PVC Ø110"],
+  "Raccord union": ["Union PVC Ø20","Union PVC Ø32"],
+  "Réduction": ["Réduction PVC 32/20","Réduction PVC 110/50"],
+  "Robinet": ["Robinet d'arrêt 1/2\"","Robinet mélangeur","Robinet extérieur"],
+  "Siphon": ["Siphon lavabo","Siphon sol"],
+  "Bouchon": ["Bouchon PVC Ø32","Bouchon PVC Ø110"],
+  "Collier de fixation": ["Collier de fixation Ø20","Collier de fixation Ø32"],
+
+  "Interrupteur": ["Interrupteur simple","Interrupteur va-et-vient","Interrupteur double"],
+  "Prise": ["Prise 2P","Prise 2P+T","Prise étanche"],
+  "Ampoule / Lampe": ["Ampoule LED 9W","Ampoule LED 12W","Ampoule économique 15W"],
+  "Disjoncteur": ["Disjoncteur 16A","Disjoncteur 20A","Disjoncteur 32A"],
+  "Alarme": ["Détecteur de fumée","Sirène d'alarme"],
+  "Câble / Fil": ["Câble électrique 1.5mm² - rouleau","Câble électrique 2.5mm² - rouleau","Câble électrique 6mm² - rouleau"],
+  "Douille": ["Douille E27","Douille E14"],
+  "Multiprise": ["Multiprise 4 prises","Multiprise 6 prises"],
+
+  "Ampoule LED": ["Ampoule LED 7W","Ampoule LED 12W","Ampoule LED 18W"],
+  "Ampoule halogène": ["Ampoule halogène 42W","Ampoule halogène 70W"],
+  "Néon / Tube fluorescent": ["Tube fluorescent 18W","Tube fluorescent 36W"],
+  "Spot encastrable": ["Spot LED encastrable blanc","Spot LED encastrable noir"],
+  "Lustre / Suspension": ["Lustre 3 branches","Suspension moderne"],
+  "Projecteur extérieur": ["Projecteur LED 30W","Projecteur LED 50W","Projecteur LED 100W"],
+  "Douille / Support": ["Support néon","Douille étanche"],
+
+  "Tôle ondulée": ["Tôle ondulée galvanisée - 2m","Tôle ondulée galvanisée - 3m"],
+  "Bac acier": ["Bac acier - 2m","Bac acier - 3m"],
+  "Tuile": ["Tuile romane","Tuile plate"],
+  "Faîtière": ["Faîtière tôle","Faîtière tuile"],
+  "Gouttière": ["Gouttière PVC - 3m","Gouttière zinc - 3m"],
+  "Isolant toiture": ["Isolant sous toiture - rouleau"],
+  "Vis / clou de toiture": ["Vis toiture pointe - boîte","Crochet de toiture"],
+
+  "Marteau": ["Marteau de charpentier","Marteau à panne ronde"],
+  "Tournevis": ["Tournevis plat","Tournevis cruciforme","Jeu de tournevis"],
+  "Perceuse / Visseuse": ["Perceuse filaire","Perceuse-visseuse sans fil"],
+  "Scie": ["Scie à métaux","Scie égoïne","Scie sauteuse"],
+  "Pince": ["Pince universelle","Pince coupante","Pince multiprise"],
+  "Clé (molette / plate)": ["Clé à molette","Jeu de clés plates"],
+  "Niveau à bulle": ["Niveau à bulle 40cm","Niveau à bulle 60cm"],
+  "Mètre ruban": ["Mètre ruban 5m","Mètre ruban 8m"],
+
+  "Planche": ["Planche de coffrage","Planche rabotée"],
+  "Contreplaqué": ["Contreplaqué 9mm","Contreplaqué 15mm","Contreplaqué 18mm"],
+  "Poutre / Chevron": ["Chevron 50x75","Chevron 63x75"],
+  "Panneau MDF / OSB": ["Panneau MDF 12mm","Panneau OSB 12mm"],
+  "Latte": ["Latte bois 25x50"],
+  "Bois de coffrage": ["Bastaing de coffrage"],
+
+  "Clou standard": ["Clou standard 5cm - kg","Clou standard 7cm - kg"],
+  "Clou tête plate": ["Clou tête plate 4cm - kg"],
+  "Clou galvanisé": ["Clou galvanisé 6cm - kg"],
+  "Pointe béton": ["Pointe béton 5cm - boîte"],
+  "Vis": ["Vis à bois 4x40 - boîte","Vis à placo 3.5x25 - boîte"],
+  "Boulons & écrous": ["Boulon M8 - boîte","Boulon M10 - boîte"],
+  "Chevilles": ["Cheville plastique 6mm - boîte","Cheville plastique 8mm - boîte"],
+  "Rondelles": ["Rondelle plate M8 - boîte"],
+  "Agrafes": ["Agrafes 10mm - boîte"]
+};
+function nameSuggestionsFor(sub){ return ITEM_NAME_SUGGESTIONS[sub] || null; }
+
+/* Common standard diameters/thicknesses (mm), used as <datalist> suggestions
+   so the field stays a free number input — never locked to a fixed list. */
+const DIAMETER_SUGGESTIONS = {
+  "Plomberie": [12,15,20,25,32,40,50,63,75,90,110,125,160],
+  "Fer & Acier": [6,8,10,12,14,16,20,25,32]
+};
+
+/* Unit suggestions per category — also just a <datalist>, never locked,
+   so a custom unit can always be typed instead. */
+const UNIT_SUGGESTIONS = {
+  "Ciment": ["sac","tonne","kg","m³"],
+  "Fer & Acier": ["barre","pièce","m","kg","tonne"],
+  "Peinture": ["L","pot","bidon","kg"],
+  "Plomberie": ["pièce","m","rouleau"],
+  "Électricité": ["pièce","rouleau","m","boîte"],
+  "Éclairage": ["pièce","boîte"],
+  "Toiture": ["pièce","m","m²","rouleau"],
+  "Outillage": ["pièce","kit","boîte"],
+  "Bois": ["pièce","m","m²","planche"],
+  "Quincaillerie générale": ["pièce","boîte","kg","paquet"],
+  "Autre": ["pièce","unité","kg","sac","L","m","m²","boîte"]
+};
+/* Some subcategories need different units than the rest of their category —
+   e.g. under Peinture, the paint itself is sold by volume/weight (L, kg),
+   but a brush or roller is a tool sold by the piece. These overrides win
+   over the category-level list above when a matching subcategory is picked. */
+const SUBCAT_UNIT_OVERRIDES = {
+  "Peinture": {
+    "Pinceau": ["pièce","boîte"],
+    "Rouleau": ["pièce","boîte"]
+  },
+  "Toiture": {
+    "Vis / clou de toiture": ["boîte","kg","pièce"]
+  }
+};
+function updateUnitOptions(){
+  const cat = $('fCategory').value;
+  const sub = $('subcatField').style.display !== 'none' ? $('fSubcat').value : '';
+  const override = sub && SUBCAT_UNIT_OVERRIDES[cat] && SUBCAT_UNIT_OVERRIDES[cat][sub];
+  const list = override || UNIT_SUGGESTIONS[cat] || UNIT_SUGGESTIONS["Autre"];
+  $('unitOptions').innerHTML = list.map(u=>`<option value="${escapeHtml(u)}">`).join('');
+}
+
+/* ---- Weight ↔ piece conversion helper ----
+   When a bulk weight unit (tonne, kg, sac) is used for materials that are
+   really counted/sold as discrete pieces (cement bags, iron bars), show a
+   live "≈ X pièces" hint computed from known construction standards, with
+   a button to fill the Stock field with that count. This never overwrites
+   the stock value on its own — the person decides. */
+const CEMENT_BAG_KG = 50;               // standard cement bag weight (kg)
+const IRON_BAR_LENGTH_M = 12;           // standard rebar bar length (m)
+function ironKgPerMeter(diameterMm){
+  // kg/m for steel round bar: π/4 × d²(m) × 7850 kg/m³, simplified to mm² input
+  if(!diameterMm || diameterMm<=0) return null;
+  return 0.00617 * diameterMm * diameterMm;
+}
+function unitMeansTonne(u){ return /tonne/i.test(u||''); }
+function unitMeansKg(u){ return /^kg$/i.test((u||'').trim()); }
+function unitMeansMeter(u){ return /^m$|^m[eè]tre/i.test((u||'').trim()); }
+function unitMeansSac(u){ return /sac/i.test(u||''); }
+function unitMeansPieceLike(u){ return /pi[eè]ce|barre|unit[ée]|sac/i.test(u||''); }
+
+/* ---- Tonne ↔ piece compound stock (delivery-style bookkeeping) ----
+   Materials often arrive partly in bulk (weighed by the tonne) and partly
+   as a handful of leftover discrete units (bags, bars…). This lets stock
+   be entered and displayed as "N tonnes + M pièces" instead of forcing
+   everything into one decimal number. Works for ANY item, generically:
+   - if the item's base unit already IS the tonne, there's nothing to
+     break into pieces (no per-piece weight is known), so it just stays
+     in tonnes.
+   - otherwise, if a per-unit weight (unitWeightKg) is set, the tonne
+     amount converts to base units the same way the kg/tonne alt-unit
+     pricing already does.
+   - if neither applies, there's no tonne conversion available for this
+     item and the tonne field simply stays disabled. */
+function tonneFactorFor(item){
+  if(!item) return null;
+  if(unitMeansTonne(item.unit)) return 1; // base unit itself is the tonne
+  const w = parseFloat(item.unitWeightKg);
+  if(w && w>0) return 1000/w; // base units per tonne
+  return null;
+}
+function formatStockCompound(item, qty){
+  qty = (qty===undefined || qty===null) ? (item ? item.stock : 0) : qty;
+  const baseUnit = (item && item.unit) || 'unité';
+  if(unitMeansTonne(item && item.unit)){
+    return `${formatQty(qty)} tonne${qty>=2?'s':''}`;
+  }
+  const factor = tonneFactorFor(item);
+  if(!factor) return `${formatQty(qty)} ${baseUnit}`;
+  const tonnes = Math.floor(qty/factor + 1e-9);
+  const remBase = round2(qty - tonnes*factor);
+  if(tonnes<=0) return `${formatQty(remBase)} ${baseUnit}`;
+  if(remBase<=1e-9) return `${tonnes} tonne${tonnes>1?'s':''}`;
+  return `${tonnes} tonne${tonnes>1?'s':''} + ${formatQty(remBase)} ${baseUnit}`;
+}
+/* Combine a "+ tonnes" and "+ pieces" delivery entry into one base-unit
+   amount to add to stock. Piece amount always adds 1:1 (base unit IS the
+   piece); tonne amount converts via tonneFactorFor when available. */
+function comboAddBaseQty(item, tonneAmt, pieceAmt){
+  const t = parseFloat(tonneAmt) || 0;
+  const p = parseFloat(pieceAmt) || 0;
+  if(unitMeansTonne(item && item.unit)) return round2(t + p); // same unit, just sum
+  const factor = tonneFactorFor(item);
+  return round2(p + (factor ? t*factor : 0));
+}
+
+/* ---- Explicit quantity type ('piece' vs 'bulk') ----
+   Older items saved before this toggle existed have no qtyType stored yet,
+   so this infers a best guess from the unit text as a fallback only —
+   the toggle in the item form always wins once someone sets it explicitly.
+   This exists so an invoice/sale is always precise about whether a number
+   means "3 pieces" or "3 kg/tonnes", instead of leaving it to guesswork.
+   Note: a "sac" (bag) is a whole, discrete package — you never sell half
+   a bag — so it counts as 'piece', not 'bulk'. Only true weight units
+   (kg, tonne) default to fractional bulk. */
+function inferQtyType(unit){
+  if(unitMeansTonne(unit) || unitMeansKg(unit)) return 'bulk';
+  if(unitMeansPieceLike(unit)) return 'piece';
+  return null;
+}
+function qtyTypeOf(itemOrLine){
+  return (itemOrLine && itemOrLine.qtyType) || inferQtyType(itemOrLine && itemOrLine.unit) || 'piece';
+}
+function qtyTypeLabel(type){
+  return type==='bulk' ? '⚖️ Vrac' : '🔢 Pièces';
+}
+
+/* ---- Fractional quantities: cement/iron sell by the tonne or half-tonne,
+   but a screw (or a whole bag) sells by the whole piece — so the step and
+   quick-pick values adapt to the unit instead of a fixed ±1. People can
+   still type any exact decimal (0.25, 1.5…) directly in the quantity
+   field if they truly need to, but the default never assumes a fraction
+   for something that's only ever sold whole. ---- */
+function round2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
+function formatQty(n){ return round2(n).toString(); }
+function qtyStepFor(unit, qtyType){
+  const type = qtyType || inferQtyType(unit);
+  if(type==='piece') return 1;
+  if(unitMeansTonne(unit)) return 0.25;
+  if(unitMeansKg(unit) || type==='bulk') return 0.5;
+  return 1;
+}
+function qtyQuickPicksFor(unit, qtyType){
+  const type = qtyType || inferQtyType(unit);
+  if(type==='piece') return [1,2,5,10,20];
+  if(unitMeansTonne(unit)) return [0.25,0.5,1,2,5];
+  if(unitMeansKg(unit)) return [0.25,0.5,1,2,5,10];
+  if(type==='bulk') return [0.5,1,2,5,10];
+  return [1,2,5,10,20];
+}
+
+/* ---- Multi-unit selling (pieces / kg / tonne for the SAME item) ----
+   Some materials (cement, iron…) get sold three different ways depending
+   on the order: by the whole bag/piece, by the kilo, or by the tonne for
+   a big delivery. Rather than track three separate stock numbers, the
+   item keeps ONE stock figure in its base unit (e.g. "sac"), and an
+   optional unitWeightKg ("1 sac = 50 kg") unlocks kg/tonne as extra
+   sellable units. Whichever unit is used at the till, this converts back
+   to the base unit so the stock count is always exact. factor = how many
+   base units one of this alt unit is worth. */
+function altUnitsFor(item){
+  const mult = surgeMultiplier(item);
+  const base = {
+    code:'base', label: (item.unit||'unité'), factor:1,
+    price: round2((item.price||0)*mult),  // explicit price for this unit, surge-adjusted
+    type: qtyTypeOf(item),
+    step: qtyStepFor(item.unit, item.qtyType),
+    picks: qtyQuickPicksFor(item.unit, item.qtyType)
+  };
+  const units = [base];
+  const w = parseFloat(item.unitWeightKg);
+  if(w && w>0 && !unitMeansKg(item.unit) && !unitMeansTonne(item.unit)){
+    // price per kg: use explicit priceKg if set, otherwise derive from base price / unitWeightKg
+    const pkgExplicit = parseFloat(item.priceKg);
+    const priceKgBase = pkgExplicit > 0 ? pkgExplicit : round2((item.price||0) / w);
+    // price per tonne: use explicit priceTonne if set, otherwise derive from priceKg * 1000
+    const ptExplicit = parseFloat(item.priceTonne);
+    const priceTonneBase = ptExplicit > 0 ? ptExplicit : round2(priceKgBase * 1000);
+    units.push({ code:'kg', label:'kg', factor: 1/w, price: round2(priceKgBase*mult), type:'bulk', step:1, picks:[1,2,5,10,25,50] });
+    units.push({ code:'tonne', label:'tonne', factor: 1000/w, price: round2(priceTonneBase*mult), type:'bulk', step:0.25, picks:[0.25,0.5,1,2,5] });
+  }
+  const len = parseFloat(item.unitLengthM);
+  if(len && len>0 && !unitMeansMeter(item.unit)){
+    // price per metre: e.g. "1 rouleau de câble = 100 m" — lets a roll be
+    // sold whole OR cut and sold by the metre, same as kg/tonne for weight.
+    const pmExplicit = parseFloat(item.priceMeter);
+    const priceMeterBase = pmExplicit > 0 ? pmExplicit : round2((item.price||0) / len);
+    units.push({ code:'metre', label:'m', factor: 1/len, price: round2(priceMeterBase*mult), type:'bulk', step:1, picks:[1,2,5,10,25,50] });
+  }
+  return units;
+}
+function findUnit(units, code){ return units.find(u=>u.code===code) || units[0]; }
+
+/* ---- Seasonal surge pricing ----
+   Owner-only override: a percentage markup that applies on top of ALL of
+   an item's prices at once (piece, kg, tonne), for situations like a
+   seasonal shortage where prices spike. Optionally auto-expires on a set
+   date so nobody has to remember to turn it back off. */
+function isSurgeActive(item){
+  if(!item || !item.surgeActive) return false;
+  if(item.surgeUntil){
+    const today = new Date().toISOString().slice(0,10);
+    if(today > item.surgeUntil) return false;
+  }
+  return true;
+}
+function surgeMultiplier(item){
+  if(!isSurgeActive(item)) return 1;
+  const pct = parseFloat(item.surgePercent) || 0;
+  return 1 + (pct/100);
+}
+
+function computeConversionHint(){
+  const cat = $('fCategory').value;
+  const sub = $('subcatField').style.display !== 'none' ? $('fSubcat').value : '';
+  const unit = $('fUnit').value.trim();
+  const stock = parseFloat($('fStock').value) || 0;
+  const diameter = $('diameterField').style.display !== 'none' ? (parseFloat($('fDiameter').value)||null) : null;
+
+  if(cat === 'Ciment'){
+    if(unitMeansTonne(unit)){
+      const bags = Math.round(stock*1000/CEMENT_BAG_KG);
+      const bagsFor1 = Math.round(1000/CEMENT_BAG_KG);
+      return {text:`💡 ${stock||1} tonne(s) ≈ ${stock? bags : bagsFor1} sacs de ${CEMENT_BAG_KG}kg.`,
+              fillUnit:'sac', fillValue: stock? bags : bagsFor1};
+    }
+    if(unitMeansSac(unit) && stock){
+      const tonnes = Math.round((stock*CEMENT_BAG_KG/1000)*100)/100;
+      return {text:`💡 ${stock} sac(s) de ${CEMENT_BAG_KG}kg ≈ ${tonnes} tonne(s).`, fillUnit:null, fillValue:null};
+    }
+    return null;
+  }
+
+  if(cat === 'Fer & Acier'){
+    if(!diameter){
+      // If iron + tonne/kg/barre but no diameter: nudge user to fill diameter for the conversion
+      if(unitMeansTonne(unit) || unitMeansKg(unit) || unitMeansPieceLike(unit)){
+        return {text:`💡 Entrez le diamètre (mm) pour calculer automatiquement le nombre de barres.`, fillUnit:null, fillValue:null};
+      }
+      return null;
+    }
+    const kgPerM = ironKgPerMeter(diameter);
+    const kgPerBar = kgPerM * IRON_BAR_LENGTH_M;
+    if(unitMeansTonne(unit)){
+      const bars = Math.round((stock||1)*1000/kgPerBar);
+      return {text:`💡 ${stock||1} tonne(s) de fer Ø${diameter}mm ≈ ${bars} barres de ${IRON_BAR_LENGTH_M}m (${kgPerBar.toFixed(1)}kg/barre).`,
+              fillUnit:'barre', fillValue: bars};
+    }
+    if(unitMeansPieceLike(unit) && stock){
+      const totalKg = Math.round(stock*kgPerBar*100)/100;
+      const totalT = Math.round((totalKg/1000)*1000)/1000;
+      return {text:`💡 ${stock} barre(s) de Ø${diameter}mm (${IRON_BAR_LENGTH_M}m) ≈ ${totalKg}kg soit ${totalT} tonne(s).`, fillUnit:null, fillValue:null};
+    }
+    if(unitMeansKg(unit) && stock){
+      const bars = Math.round((stock/kgPerBar)*100)/100;
+      return {text:`💡 ${stock}kg de fer Ø${diameter}mm ≈ ${bars} barres de ${IRON_BAR_LENGTH_M}m.`, fillUnit:null, fillValue:null};
+    }
+    return null;
+  }
+  return null;
+}
+
+function refreshConversionHint(){
+  const hintEl = $('conversionHint');
+  const result = computeConversionHint();
+  if(!result){
+    hintEl.style.display = 'none';
+    hintEl.innerHTML = '';
+    return;
+  }
+  hintEl.style.display = 'flex';
+  hintEl.innerHTML = `<span class="conversion-hint-text">${escapeHtml(result.text)}</span>` +
+    (result.fillValue!=null ? `<button type="button" class="conversion-hint-btn" id="useConversionBtn">Utiliser</button>` : '');
+  if(result.fillValue!=null){
+    $('useConversionBtn').onclick = ()=>{
+      $('fStock').value = result.fillValue;
+      $('fUnit').value = result.fillUnit;
+      updateUnitOptions();
+      refreshConversionHint();
+    };
+  }
+}
+
+function subcatList(cat){ return SUBCATS[cat] || null; }
+
+/* ---------------- EXCEL / CSV IMPORT ----------------
+   Rows are matched to existing items by exact name (accent/case/space
+   insensitive). A match only tops up that item's stock with the quantity
+   from the sheet — nothing else about it is touched, and it never creates
+   a duplicate. No match → a brand new item is created from the row, with
+   no photo (photos aren't practical to embed in a spreadsheet), which can
+   then be attached from the import summary screen. */
+function normName(s){
+  return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ');
+}
+function normHeader(s){
+  return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/[\s_-]+/g,'');
+}
+const IMPORT_FIELD_ALIASES = {
+  name: ['nom','name','article','produit','designation','libelle'],
+  category: ['categorie','category'],
+  subcategory: ['souscategorie','sscategorie','subcategory'],
+  unit: ['unite','unit'],
+  price: ['prix','price','prixunitaire','prixunite'],
+  quantity: ['quantite','quantity','qty','stock','stockapporte','quantiteapportee'],
+  minStock: ['seuil','seuildalerte','minstock','seuilalerte'],
+  brand: ['marque','brand'],
+  unitWeightKg: ['poids','poidskg','poidsparunite','poidsunitekg'],
+  unitLengthM: ['longueur','longueurm','longueurunite'],
+};
+function buildImportColumnMap(headerRow){
+  const map = {};
+  headerRow.forEach((h, idx)=>{
+    const nh = normHeader(h);
+    for(const field in IMPORT_FIELD_ALIASES){
+      if(map[field]!==undefined) continue;
+      if(IMPORT_FIELD_ALIASES[field].includes(nh)) map[field] = idx;
+    }
+  });
+  return map;
+}
+let importAddedItems = []; // newly created items from the last import, for the photo-attach step
+$('importExcelBtn').onclick = ()=> $('fImportExcel').click();
+$('fImportExcel').onchange = async (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  try{
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type:'array' });
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(sheet, { header:1, defval:'' });
+    if(!rows.length){ toast("Fichier vide", true); e.target.value=''; return; }
+    const colMap = buildImportColumnMap(rows[0]);
+    if(colMap.name===undefined){ toast("Colonne 'Nom' introuvable dans le fichier", true); e.target.value=''; return; }
+    const updated = [];   // {name, added}
+    const added = [];     // item objects
+    const errors = [];    // {row, reason}
+    for(let r=1; r<rows.length; r++){
+      const row = rows[r];
+      if(!row || row.every(c=> String(c).trim()==='')) continue;
+      const rawName = row[colMap.name];
+      const name = String(rawName||'').trim();
+      if(!name){ errors.push({row:r+1, reason:"nom manquant"}); continue; }
+      const qty = colMap.quantity!==undefined ? (parseFloat(row[colMap.quantity])||0) : 0;
+      const existing = items.find(i=> normName(i.name)===normName(name));
+      if(existing){
+        existing.stock = round2((existing.stock||0) + qty);
+        existing.updatedAt = Date.now();
+        if(qty>0) recordMovement(existing, 'supply', qty, existing.stock, null, ' (import Excel)');
+        updated.push({ name: existing.name, added: qty });
+      } else {
+        const category = colMap.category!==undefined ? (String(row[colMap.category]||'').trim() || 'Autre') : 'Autre';
+        const newItem = {
+          id: genId(),
+          name,
+          brand: colMap.brand!==undefined ? String(row[colMap.brand]||'').trim() : '',
+          price: colMap.price!==undefined ? (parseFloat(row[colMap.price])||0) : 0,
+          priceKg: null, priceTonne: null, unitLengthM: colMap.unitLengthM!==undefined ? (parseFloat(row[colMap.unitLengthM])||0) : 0, priceMeter: null,
+          stock: qty,
+          minStock: colMap.minStock!==undefined ? (parseFloat(row[colMap.minStock])||5) : 5,
+          minStockUnit: 'base',
+          category, subcategory: colMap.subcategory!==undefined ? String(row[colMap.subcategory]||'').trim() : '',
+          diameter: '',
+          unit: colMap.unit!==undefined ? (String(row[colMap.unit]||'').trim() || 'pièce') : 'pièce',
+          unitWeightKg: colMap.unitWeightKg!==undefined ? (parseFloat(row[colMap.unitWeightKg])||0) : 0,
+          qtyType: 'piece', surgeActive:false, surgePercent:0, surgeUntil:null,
+          photo: null,
+          createdAt: Date.now(), updatedAt: Date.now()
+        };
+        items.push(newItem);
+        added.push(newItem);
+      }
+    }
+    saveItemsToStorage();
+    refreshUI();
+    importAddedItems = added;
+    renderImportSummary(updated, added, errors);
+    $('importSummaryOverlay').classList.add('show');
+  }catch(err){
+    toast("Import échoué : fichier illisible", true);
+  }
+  e.target.value = '';
+};
+function renderImportSummary(updated, added, errors){
+  $('importSummaryTxt').textContent = `${updated.length} article(s) mis à jour · ${added.length} nouvel/nouveaux article(s) ajouté(s)${errors.length?` · ${errors.length} ligne(s) ignorée(s)`:''}`;
+  $('importUpdatedList').innerHTML = updated.length
+    ? updated.map(u=>`<div class="hist-entry"><div class="hist-icon supply">✓</div><div class="hist-body"><div class="hist-name">${escapeHtml(u.name)}</div><div class="hist-meta">+${formatQty(u.added)} ajouté au stock existant</div></div></div>`).join('')
+    : '';
+  const addedWrap = $('importAddedWrap');
+  if(added.length){
+    addedWrap.style.display = 'block';
+    $('importAddedList').innerHTML = added.map(it=>`
+      <div class="hist-entry" data-import-added="${it.id}">
+        <div class="item-thumb-icon ${catMeta(it.category).cls}" id="importThumb_${it.id}">${catMeta(it.category).icon}</div>
+        <div class="hist-body">
+          <div class="hist-name">${escapeHtml(it.name)}</div>
+          <div class="hist-meta">${escapeHtml(it.category)} · ${formatStockCompound(it)}</div>
+        </div>
+        <label class="btn btn-secondary" style="padding:6px 10px;font-size:11px;">📷 Photo
+          <input type="file" accept="image/*" style="display:none;" data-import-photo="${it.id}">
+        </label>
+      </div>`).join('');
+    $('importAddedList').querySelectorAll('[data-import-photo]').forEach(inp=>{
+      inp.onchange = async (e)=>{
+        const file = e.target.files[0];
+        if(!file) return;
+        try{
+          const compressed = await compressImage(file, 640, 0.72);
+          const it = items.find(i=>i.id===inp.dataset.importPhoto);
+          if(it){
+            it.photo = compressed;
+            it.updatedAt = Date.now();
+            saveItemsToStorage();
+            refreshUI();
+            const thumbEl = document.getElementById('importThumb_'+it.id);
+            if(thumbEl) thumbEl.outerHTML = `<img class="item-thumb" src="${compressed}" alt="${escapeHtml(it.name)}">`;
+            toast(`Photo ajoutée : ${it.name}`);
+          }
+        }catch(err){
+          toast("Impossible de charger la photo", true);
+        }
+      };
+    });
+  } else {
+    addedWrap.style.display = 'none';
+  }
+  const errWrap = $('importErrorsWrap');
+  if(errors.length){
+    errWrap.style.display = 'block';
+    $('importErrorsList').textContent = errors.map(e=>`Ligne ${e.row} : ${e.reason}`).join(' · ');
+  } else {
+    errWrap.style.display = 'none';
+  }
+}
+$('closeImportSummaryBtn').onclick = ()=> $('importSummaryOverlay').classList.remove('show');
+
+/* ---------------- EXCEL EXPORT ---------------- */
+$('exportExcelBtn').onclick = ()=>{
+  if(!items.length){ toast("Aucun article à exporter", true); return; }
+  const rows = items.map(it=>({
+    'Nom': it.name || '',
+    'Catégorie': it.category || '',
+    'Sous-catégorie': it.subcategory || '',
+    'Marque': it.brand || '',
+    'Unité': it.unit || '',
+    'Prix': it.price || 0,
+    'Quantité': it.stock || 0,
+    'Seuil': it.minStock || 0,
+    'Poids (kg)': it.unitWeightKg || '',
+    'Longueur (m)': it.unitLengthM || '',
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Stock");
+  const dateStr = new Date().toISOString().slice(0,10);
+  XLSX.writeFile(wb, `stock-quincaillerie-${dateStr}.xlsx`);
+  toast(`${items.length} article(s) exporté(s)`);
+};
+
+/* ---------------- ITEMS-ONLY TEMPLATE (name/category/subcategory) ----------------
+   A lighter, separate template from the full stock export above — just the
+   identity of an article (name + category + subcategory), nothing about
+   price, quantity or anything else. Meant for quickly listing out a batch
+   of NEW article names to add to the catalog, without having to think
+   about pricing or stock at the same time; that gets filled in later, one
+   by one, the normal way. Re-uploading it only ever CREATES items that
+   don't already exist by name — it never touches an existing item. */
+$('templateItemsBtn').onclick = ()=>{
+  const rows = [
+    { 'Nom': 'Ex : Clou galvanisé 6cm', 'Catégorie': 'Quincaillerie générale', 'Sous-catégorie': '' },
+    { 'Nom': 'Ex : Ciment Nael', 'Catégorie': 'Ciment', 'Sous-catégorie': '' },
+  ];
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Articles");
+  XLSX.writeFile(wb, `modele-articles.xlsx`);
+  toast("Modèle téléchargé");
+};
+$('importItemsBtn').onclick = ()=> $('fImportItems').click();
+$('fImportItems').onchange = async (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  try{
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type:'array' });
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(sheet, { header:1, defval:'' });
+    if(!rows.length){ toast("Fichier vide", true); e.target.value=''; return; }
+    const colMap = buildImportColumnMap(rows[0]);
+    if(colMap.name===undefined){ toast("Colonne 'Nom' introuvable dans le fichier", true); e.target.value=''; return; }
+    let added = 0, skippedExisting = 0, skippedNoName = 0;
+    for(let r=1; r<rows.length; r++){
+      const row = rows[r];
+      if(!row || row.every(c=> String(c).trim()==='')) continue;
+      const name = String(row[colMap.name]||'').trim();
+      if(!name){ skippedNoName++; continue; }
+      if(items.find(i=> normName(i.name)===normName(name))){ skippedExisting++; continue; }
+      const category = colMap.category!==undefined ? (String(row[colMap.category]||'').trim() || 'Autre') : 'Autre';
+      items.push({
+        id: genId(), name,
+        brand: '', price: 0, priceKg:null, priceTonne:null, unitLengthM:0, priceMeter:null,
+        stock: 0, minStock: 5, minStockUnit: 'base',
+        category, subcategory: colMap.subcategory!==undefined ? String(row[colMap.subcategory]||'').trim() : '',
+        diameter: '', unit: 'pièce', unitWeightKg: category==='Ciment' ? null : 0,
+        qtyType: 'piece', surgeActive:false, surgePercent:0, surgeUntil:null,
+        photo: null, createdAt: Date.now(), updatedAt: Date.now()
+      });
+      added++;
+    }
+    saveItemsToStorage();
+    refreshUI();
+    toast(`${added} article(s) ajouté(s)${skippedExisting?` · ${skippedExisting} déjà existant(s) ignoré(s)`:''}${skippedNoName?` · ${skippedNoName} ligne(s) sans nom ignorée(s)`:''}`);
+  }catch(err){
+    toast("Import échoué : fichier illisible", true);
+  }
+  e.target.value = '';
+};
+
+
+/* ---------------- BULK PHOTO IMPORT ----------------
+   Lets the owner attach photos for every item in one shot instead of one
+   at a time: pick a folder/batch of photos whose filenames match the item
+   names (e.g. "Clou galvanisé 6cm.jpg" → item "Clou galvanisé 6cm"), and
+   each matching photo gets attached automatically. Same name-normalising
+   used for the Excel import (accent/case/space insensitive) so filenames
+   don't need to match character-for-character. */
+function stripExt(filename){
+  return String(filename||'').replace(/\.[^/.]+$/, '');
+}
+$('importPhotosBtn').onclick = ()=> $('fImportPhotos').click();
+$('fImportPhotos').onchange = async (e)=>{
+  const files = Array.from(e.target.files || []);
+  if(!files.length) return;
+  const matched = [];
+  const unmatched = [];
+  for(const file of files){
+    const baseName = stripExt(file.name);
+    const it = items.find(i=> normName(i.name)===normName(baseName));
+    if(!it){ unmatched.push(file.name); continue; }
+    try{
+      const compressed = await compressImage(file, 640, 0.72);
+      it.photo = compressed;
+      it.updatedAt = Date.now();
+      matched.push(it.name);
+    }catch(err){
+      unmatched.push(file.name + ' (illisible)');
+    }
+  }
+  if(matched.length){
+    saveItemsToStorage();
+    refreshUI();
+  }
+  $('photoImportTxt').textContent = `${matched.length} photo(s) attachée(s)${unmatched.length ? ` · ${unmatched.length} fichier(s) non reconnu(s)` : ''}`;
+  $('photoImportMatchedList').innerHTML = matched.length
+    ? matched.map(n=>`<div class="hist-entry"><div class="hist-icon supply">✓</div><div class="hist-body"><div class="hist-name">${escapeHtml(n)}</div></div></div>`).join('')
+    : `<div class="hist-empty">Aucune correspondance trouvée.</div>`;
+  const unWrap = $('photoImportUnmatchedWrap');
+  if(unmatched.length){
+    unWrap.style.display = 'block';
+    $('photoImportUnmatchedList').textContent = unmatched.join(' · ') + " — le nom du fichier (sans l'extension) doit correspondre exactement au nom de l'article.";
+  } else {
+    unWrap.style.display = 'none';
+  }
+  $('photoImportOverlay').classList.add('show');
+  e.target.value = '';
+};
+$('closePhotoImportBtn').onclick = ()=> $('photoImportOverlay').classList.remove('show');
+
+function subcatMeta(cat, sub){
+  const list = SUBCATS[cat];
+  if(!list || !sub) return null;
+  return list.find(s=>s.name===sub) || null;
+}
+function updateSubcatAndDiameterVisibility(){
+  const cat = $('fCategory').value;
+  const list = subcatList(cat);
+  const subSel = $('fSubcat');
+  if(list){
+    subSel.innerHTML = '<option value="">— Aucune —</option>' +
+      list.map(s=>`<option value="${escapeHtml(s.name)}">${s.icon} ${escapeHtml(s.name)}</option>`).join('');
+    $('subcatField').style.display = 'block';
+  } else {
+    subSel.innerHTML = '';
+    $('subcatField').style.display = 'none';
+  }
+  const diaSuggestions = DIAMETER_SUGGESTIONS[cat];
+  if(diaSuggestions){
+    $('diameterField').style.display = 'block';
+    $('diameterLabel').textContent = cat === 'Fer & Acier' ? 'Diamètre / Épaisseur (mm)' : 'Diamètre (mm)';
+    $('diameterOptions').innerHTML = diaSuggestions.map(d=>`<option value="${d}">`).join('');
+  } else {
+    $('diameterField').style.display = 'none';
+    $('diameterOptions').innerHTML = '';
+  }
+}
+
+/* ---- Auto-suggested name: when a subcategory (and diameter) is picked,
+   propose a name like "Coude 90° Ø32mm" so the person doesn't retype it.
+   Price and quantity are NEVER touched by this. Once the person edits the
+   Name field by hand, suggestions stop overwriting it — until they pick a
+   different subcategory/diameter, which resumes the suggestion. ---- */
+let nameAutoSuggestActive = true;
+function stripDisambiguation(s){
+  return s.replace(/\s*\([A-Za-zÀ-ÿ0-9]{1,3}\)\s*$/,'').trim();
+}
+function computeSuggestedName(){
+  const cat = $('fCategory').value;
+  const subVisible = $('subcatField').style.display !== 'none';
+  const sub = subVisible ? $('fSubcat').value : '';
+  if(!sub) return '';
+  const diaVisible = $('diameterField').style.display !== 'none';
+  const dia = diaVisible ? $('fDiameter').value : '';
+  let name = stripDisambiguation(sub);
+  if(dia) name += ` Ø${dia}mm`;
+  return name;
+}
+function refreshNameSuggestion(){
+  if(!nameAutoSuggestActive) return;
+  const suggestion = computeSuggestedName();
+  if(suggestion) $('fName').value = suggestion;
+}
+/* ---- Name suggestion chips: separate from the auto-suggested name above.
+   These show specific catalog variants for the chosen subcategory (e.g.
+   under "Fer rond" -> Ø8, Ø10, Ø12…). Tapping one fills the Name field
+   exactly as-is; the field stays fully editable either way. ---- */
+function refreshNameSuggestChips(){
+  const subVisible = $('subcatField').style.display !== 'none';
+  const sub = subVisible ? $('fSubcat').value : '';
+  const list = sub ? nameSuggestionsFor(sub) : null;
+  const wrap = $('nameSuggest');
+  const hint = $('nameSuggestHint');
+  if(!list || list.length===0){
+    wrap.style.display='none'; wrap.innerHTML='';
+    hint.style.display='none';
+    return;
+  }
+  wrap.innerHTML = list.map(n=>`<button type="button" class="name-suggest-chip" data-n="${escapeHtml(n)}">${escapeHtml(n)}</button>`).join('');
+  wrap.style.display='flex';
+  hint.style.display='block';
+  wrap.querySelectorAll('.name-suggest-chip').forEach(chip=>{
+    chip.onclick = ()=>{
+      $('fName').value = chip.dataset.n;
+      nameAutoSuggestActive = false;
+      wrap.querySelectorAll('.name-suggest-chip').forEach(c=>c.classList.toggle('active', c===chip));
+    };
+  });
+}
+function updateAltPriceVisibility(){
+  // Per-unit price fields (kg/tonne/mètre) are always visible and editable
+  // now, regardless of whether weight/length conversion is set — kept as a
+  // no-op function so existing call sites don't need to change.
+}
+
+$('fCategory').onchange = ()=>{ updateSubcatAndDiameterVisibility(); updateUnitOptions(); nameAutoSuggestActive = true; refreshNameSuggestion(); refreshNameSuggestChips(); refreshConversionHint(); refreshCementWeightPlaceholder(); refreshStockFieldState(); updateStockTotalPreview(); };
+function refreshCementWeightPlaceholder(){
+  $('fUnitWeightKg').placeholder = $('fCategory').value==='Ciment' ? `Ex : ${CEMENT_BAG_KG} (défaut ciment)` : 'Ex : 50';
+}
+$('fSubcat').onchange = ()=>{ updateUnitOptions(); nameAutoSuggestActive = true; refreshNameSuggestion(); refreshNameSuggestChips(); refreshConversionHint(); };
+$('fDiameter').oninput = ()=>{ nameAutoSuggestActive = true; refreshNameSuggestion(); refreshConversionHint(); };
+$('fUnit').oninput = ()=>{ refreshConversionHint(); updateAltPriceVisibility(); refreshStockFieldState(); };
+$('fUnitWeightKg').oninput = ()=> { updateAltPriceVisibility(); refreshStockFieldState(); syncStockFromBase(); };
+$('fUnitLengthM').oninput = ()=> { updateAltPriceVisibility(); refreshStockFieldState(); syncStockFromBase(); };
+
+/* ---- Multi-unit stock entry ----
+   Stock is stored as ONE number in the item's base unit (fStock) — the
+   kg/tonne/mètre boxes are just synced views of that same physical
+   quantity, using the weight/length conversion. Type in whichever box
+   matches how you actually counted or weighed the delivery (e.g. 2 tonnes
+   of sand delivered in bulk, plus 3 leftover bags counted by hand); the
+   others update to match. Boxes without a known conversion factor are
+   hidden entirely rather than shown disabled, since there's nothing to
+   convert from/to for that item and showing them just adds clutter. */
+/* Cement is almost always tracked by the tonne, but a per-bag weight isn't
+   always something the owner wants to type in explicitly. Standard cement
+   bags weigh CEMENT_BAG_KG, so we fall back to that automatically for the
+   'Ciment' category whenever no custom weight has been set — this is what
+   makes the Tonne field show up (and actually convert) for cement items
+   without extra data entry. Every other category still requires an
+   explicit weight, since there's no universal standard to assume. */
+function currentEditWeight(){
+  const v = parseFloat($('fUnitWeightKg').value);
+  if(v>0) return v;
+  if($('fCategory').value==='Ciment') return CEMENT_BAG_KG;
+  return 0;
+}
+function currentEditLength(){ return parseFloat($('fUnitLengthM').value) || 0; }
+function refreshStockFieldState(){
+  const w = currentEditWeight(), len = currentEditLength();
+  const unit = $('fUnit').value.trim();
+  const isTonneUnit = unitMeansTonne(unit);
+  const tonneCapable = (isTonneUnit || w>0);
+  // If the base unit itself IS the tonne, there's no separate tonne/kg
+  // box to show (the piece field already IS the tonne count).
+  $('fStockTonneWrap').style.display = (tonneCapable && !isTonneUnit) ? 'block' : 'none';
+  $('fStockKgWrap').style.display = (w>0 && !isTonneUnit) ? 'block' : 'none';
+  $('fStockMeterWrap').style.display = (len>0) ? 'block' : 'none';
+  $('fStockPieceExtraLbl').textContent = isTonneUnit ? ' (tonnes)' : '';
+}
+function syncStockFromBase(){
+  // Kept as a thin wrapper so existing call sites (unit/weight/length
+  // changes) still work — it now just refreshes the live total preview
+  // rather than overwriting the component fields.
+  updateStockTotalPreview();
+}
+/* Tonne / Kg / Pièce are independent components that ADD UP to the total
+   stock — e.g. 2 tonnes delivered in bulk + 3 loose bags counted by hand
+   + 50 extra kg = one combined total. This mirrors how a delivery is
+   actually counted, instead of forcing everything into one unit. Mètre
+   stays a separate alternate view for length-sold items (bars ↔ metres),
+   since length isn't the same physical quantity as weight and can't be
+   summed with it. */
+function computeCombinedBase(){
+  const w = currentEditWeight();
+  const unit = $('fUnit').value.trim();
+  const isTonneUnit = unitMeansTonne(unit);
+  const pieceVal = parseFloat($('fStock').value) || 0;
+  if(isTonneUnit) return round2(pieceVal); // base unit itself IS the tonne
+  let base = pieceVal;
+  if(w>0){
+    const tonneVal = parseFloat($('fStockTonne').value) || 0;
+    const kgVal = parseFloat($('fStockKg').value) || 0;
+    base += tonneVal*(1000/w) + kgVal*(1/w);
+  }
+  return round2(base);
+}
+function updateStockTotalPreview(){
+  const w = currentEditWeight();
+  const unit = $('fUnit').value.trim() || 'unité';
+  const fakeItem = { unit, unitWeightKg: w>0 ? w : null };
+  const base = computeCombinedBase();
+  $('fStockTotalPreview').textContent = formatStockCompound(fakeItem, base);
+}
+$('fStock').oninput = ()=>{ updateStockTotalPreview(); refreshConversionHint(); };
+$('fStockKg').oninput = ()=> updateStockTotalPreview();
+$('fStockTonne').oninput = ()=> updateStockTotalPreview();
+$('fStockMeter').oninput = ()=>{
+  const len = currentEditLength(); if(!(len>0)) return;
+  const m = parseFloat($('fStockMeter').value) || 0;
+  $('fStock').value = round2(m/len);
+  updateStockTotalPreview();
+  refreshConversionHint();
+};
+$('fName').oninput = ()=>{ nameAutoSuggestActive = false; };
+
+function renderCategoryChips(){
+  const wrap = $('catChips');
+  const present = ["Tous", ...CATS.filter(c=>items.some(i=>i.category===c))];
+  wrap.innerHTML = "";
+  present.forEach(c=>{
+    const chip = document.createElement('button');
+    chip.className = 'chip' + (c===activeCategory ? ' active':'');
+    chip.textContent = c;
+    chip.onclick = ()=>{ activeCategory=c; activeSubcategory="Tous"; renderCategoryChips(); renderSubChips(); renderList(); };
+    wrap.appendChild(chip);
+  });
+  renderSubChips();
+}
+
+function renderSubChips(){
+  const wrap = $('subChips');
+  const list = subcatList(activeCategory);
+  const presentSubs = list ? list.filter(s=> items.some(i=>i.category===activeCategory && i.subcategory===s.name)) : [];
+  if(activeCategory==="Tous" || !list || presentSubs.length===0){
+    wrap.style.display = 'none';
+    wrap.innerHTML = '';
+    return;
+  }
+  wrap.style.display = 'flex';
+  wrap.innerHTML = "";
+  const options = [{name:"Tous", icon:""}, ...presentSubs];
+  options.forEach(s=>{
+    const chip = document.createElement('button');
+    chip.className = 'chip' + (s.name===activeSubcategory ? ' active':'');
+    chip.textContent = s.icon ? `${s.icon} ${s.name}` : s.name;
+    chip.onclick = ()=>{ activeSubcategory=s.name; renderSubChips(); renderList(); };
+    wrap.appendChild(chip);
+  });
+}
+
+function minStockInBase(item){
+  // The alert threshold can be entered in pieces, kg, tonne or metre — this
+  // converts whatever was entered back to the item's base stock unit so
+  // stockState() always compares like with like.
+  const raw = parseFloat(item.minStock)||0;
+  const code = item.minStockUnit || 'base';
+  if(code==='base') return raw;
+  const u = altUnitsFor(item).find(x=>x.code===code);
+  if(!u || !u.factor) return raw;
+  return round2(raw * u.factor);
+}
+function stockState(it){
+  const min = minStockInBase(it);
+  if(it.stock<=0) return 'out';
+  if(it.stock<=min) return 'low';
+  return 'ok';
+}
+
+function renderStats(){
+  $('statTotal').textContent = items.length;
+  const lowCount = items.filter(i=>stockState(i)!=='ok').length;
+  $('statLow').textContent = lowCount;
+  $('statLow').classList.toggle('warn', lowCount>0);
+  const tracked = items.filter(i=> tonneFactorFor(i)!==null);
+  if(tracked.length){
+    const totalTonnes = tracked.reduce((s,i)=> s + (i.stock / tonneFactorFor(i)), 0);
+    $('statTonnes').textContent = round2(totalTonnes);
+    $('statTonnesWrap').style.display = 'block';
+  } else {
+    $('statTonnesWrap').style.display = 'none';
+  }
+  const value = items.reduce((s,i)=> s + (i.price||0)*(i.stock||0), 0);
+  $('statValue').textContent = fmt(value);
+}
+
+function renderList(){
+  const wrap = $('itemList');
+  let filtered = items.filter(i=>{
+    if(activeCategory!=="Tous" && i.category!==activeCategory) return false;
+    if(activeCategory!=="Tous" && activeSubcategory!=="Tous" && i.subcategory!==activeSubcategory) return false;
+    if(searchTerm && !i.name.toLowerCase().includes(searchTerm.toLowerCase())) return false;
+    return true;
+  });
+  if(filtered.length===0){
+    wrap.innerHTML = `<div class="empty"><div class="empty-stamp">Rien ici</div><div>${items.length===0 ? "Ajoutez votre premier article avec le bouton +" : "Aucun article ne correspond"}</div></div>`;
+    return;
+  }
+  wrap.innerHTML = "";
+
+  if(activeCategory==="Tous" && !searchTerm){
+    // grouped display: one section per category, in a stable order
+    const present = CATS.filter(c=> filtered.some(i=>i.category===c));
+    const withoutCat = filtered.filter(i=> !CATS.includes(i.category));
+    present.forEach(cat=>{
+      const groupItems = filtered.filter(i=>i.category===cat);
+      wrap.appendChild(buildSectionHeader(cat, groupItems.length));
+      groupItems.forEach(it=> wrap.appendChild(buildItemCard(it)));
+    });
+    if(withoutCat.length){
+      wrap.appendChild(buildSectionHeader("Autre", withoutCat.length));
+      withoutCat.forEach(it=> wrap.appendChild(buildItemCard(it)));
+    }
+  } else {
+    filtered.forEach(it=> wrap.appendChild(buildItemCard(it)));
+  }
+}
+
+function buildSectionHeader(cat, count){
+  const meta = catMeta(cat);
+  const hd = document.createElement('div');
+  hd.className = 'cat-section-hd';
+  hd.innerHTML = `<div class="cat-section-icon ${meta.cls}">${meta.icon}</div><div class="cat-section-name">${escapeHtml(cat)}</div><div class="cat-section-count">${count}</div>`;
+  return hd;
+}
+
+function buildItemCard(it){
+  const st = stockState(it);
+  const meta = catMeta(it.category);
+  const subMeta = subcatMeta(it.category, it.subcategory);
+  const thumbIcon = subMeta ? subMeta.icon : meta.icon;
+  const thumb = it.photo
+    ? `<img class="item-thumb" src="${it.photo}" alt="${escapeHtml(it.name)}">`
+    : `<div class="item-thumb-icon ${meta.cls}">${thumbIcon}</div>`;
+  let catLine = it.category||'—';
+  if(it.subcategory) catLine += ' · ' + it.subcategory;
+  if(it.diameter) catLine += ` · Ø${it.diameter}mm`;
+  if(it.brand) catLine += ' · ' + it.brand;
+  const card = document.createElement('div');
+  card.className = 'item-card';
+  card.innerHTML = `
+    <div class="item-top">
+      <div class="item-main">
+        ${thumb}
+        <div>
+          <div class="item-name">${escapeHtml(it.name)}</div>
+          <div class="item-cat">${escapeHtml(catLine)}</div>
+          <div class="stock-txt ${st}">${escapeHtml(formatStockCompound(it))}</div>
+        </div>
+      </div>
+      <div class="item-top-right">
+        <div class="item-price">${isSurgeActive(it) ? `<span class="was">${fmt(it.price||0)}</span>` : ''}${fmt(altUnitsFor(it)[0].price)} DJF<span class="unit">/ ${escapeHtml(it.unit||'unité')}</span>${it.unitWeightKg > 0 ? `<span class="unit" style="display:block;">${fmt(altUnitsFor(it).find(u=>u.code==='kg').price)} / kg</span>` : ''}${it.unitWeightKg > 0 ? `<span class="unit" style="display:block;">${fmt(altUnitsFor(it).find(u=>u.code==='tonne').price)} / t</span>` : ''}${it.unitLengthM > 0 ? `<span class="unit" style="display:block;">${fmt(altUnitsFor(it).find(u=>u.code==='metre').price)} / m</span>` : ''}${isSurgeActive(it) ? `<span class="surge-badge">🔥 MAJORÉ</span>` : ''}</div>
+        ${currentRole==='owner' ? `<button type="button" class="item-edit-btn" title="Modifier / photo">✏️</button>` : ''}
+      </div>
+    </div>
+  `;
+  card.onclick = ()=> openSellSheet(it);
+  card.oncontextmenu = (e)=>{ e.preventDefault(); if(currentRole==='owner') openEditSheet(it); };
+  let lastTap=0;
+  card.addEventListener('touchend', ()=>{
+    const now=Date.now();
+    if(currentRole==='owner' && now-lastTap<320){ openEditSheet(it); }
+    lastTap=now;
+  });
+  const editBtn = card.querySelector('.item-edit-btn');
+  if(editBtn){
+    editBtn.onclick = (e)=>{ e.stopPropagation(); openEditSheet(it); };
+  }
+  return card;
+}
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+$('searchInput').oninput = e=>{ searchTerm = e.target.value; renderList(); };
+
+/* ---------------- EDIT SHEET (owner) ---------------- */
+function openEditSheet(it){
+  if(currentRole!=='owner') return;
+  editingItemId = it ? it.id : null;
+  $('editSheetTitle').textContent = it ? "Modifier l'article" : "Nouvel article";
+  // Editing an existing item shows a condensed form — name/category/photo/
+  // brand/qty-type are set at creation and aren't re-editable here; only
+  // the item's name is shown, as a read-only heading, so it's clear which
+  // article is being edited. Explanatory hint paragraphs are hidden too,
+  // to keep this screen to just prices, quantity and threshold.
+  $('editIdentityFields').style.display = it ? 'none' : 'block';
+  $('editItemReadTitle').style.display = it ? 'block' : 'none';
+  $('editItemReadTitle').textContent = it ? it.name : '';
+  ['altPriceHint','weightLengthHint','surgeHint','fStockHint','thresholdHint'].forEach(id=>{
+    $(id).style.display = it ? 'none' : 'block';
+  });
+  $('fName').value = it ? it.name : '';
+  $('fBrand').value = it && it.brand ? it.brand : '';
+  $('fCategory').value = it ? (it.category||'Autre') : 'Ciment';
+  updateSubcatAndDiameterVisibility();
+  updateUnitOptions();
+  $('fSubcat').value = it && it.subcategory ? it.subcategory : '';
+  $('fDiameter').value = it && it.diameter ? it.diameter : '';
+  // Existing items keep their saved name until the person actively changes
+  // the subcategory/diameter during this edit; new items start in
+  // suggestion mode so picking a type immediately proposes a name.
+  nameAutoSuggestActive = !it;
+  $('fPrice').value = it ? it.price : '';
+  $('fUnit').value = it ? it.unit : '';
+  $('fUnitWeightKg').value = it && it.unitWeightKg ? it.unitWeightKg : '';
+  $('fPriceKg').value = it && it.priceKg ? it.priceKg : '';
+  $('fPriceTonne').value = it && it.priceTonne ? it.priceTonne : '';
+  $('fUnitLengthM').value = it && it.unitLengthM ? it.unitLengthM : '';
+  $('fPriceMeter').value = it && it.priceMeter ? it.priceMeter : '';
+  updateAltPriceVisibility();
+  currentSurgeActive = !!(it && it.surgeActive);
+  $('fSurgePercent').value = it && it.surgePercent ? it.surgePercent : '';
+  $('fSurgeUntil').value = it && it.surgeUntil ? it.surgeUntil : '';
+  renderSurgeToggle();
+  // Decompose the existing total into whole tonnes + leftover pieces so
+  // the form starts from a sensible breakdown; Kg starts at 0 since it's
+  // just an optional extra-entry field, not a stored component.
+  {
+    const w0 = it ? (parseFloat(it.unitWeightKg) || (it.category==='Ciment' ? CEMENT_BAG_KG : 0)) : 0;
+    const isTonneUnit0 = unitMeansTonne(it ? it.unit : '');
+    const stockVal = it ? (it.stock||0) : 0;
+    if(isTonneUnit0){
+      $('fStock').value = stockVal;
+      $('fStockTonne').value = '';
+    } else if(w0>0){
+      const tonneFactor0 = 1000/w0;
+      const wholeTonnes = Math.floor(stockVal/tonneFactor0 + 1e-9);
+      const remainder = round2(stockVal - wholeTonnes*tonneFactor0);
+      $('fStockTonne').value = wholeTonnes>0 ? wholeTonnes : '';
+      $('fStock').value = remainder;
+    } else {
+      $('fStock').value = stockVal;
+      $('fStockTonne').value = '';
+    }
+    $('fStockKg').value = '';
+  }
+  $('fMinStock').value = it ? it.minStock : 5;
+  $('fMinStockUnit').value = it && it.minStockUnit ? it.minStockUnit : 'base';
+  $('fMinStockUnitBaseOpt').textContent = (it && it.unit) ? it.unit.charAt(0).toUpperCase()+it.unit.slice(1) : 'Pièces / unité';
+  refreshStockFieldState();
+  updateStockTotalPreview();
+  refreshCementWeightPlaceholder();
+  setQtyType(it ? qtyTypeOf(it) : 'piece');
+  $('deleteItemBtn').style.display = it ? 'block' : 'none';
+  setPhotoPreview(it && it.photo ? it.photo : null);
+  refreshConversionHint();
+  refreshNameSuggestChips();
+  $('editOverlay').classList.add('show');
+  // The sheet is reused across opens and keeps its previous scroll
+  // position — without this, reopening an item scrolled down (e.g. from
+  // a prior edit) hides the photo section (the very first field) off
+  // screen, making it look like photos can't be added to saved items.
+  const sheetEl = document.querySelector('#editOverlay .sheet');
+  if(sheetEl) sheetEl.scrollTop = 0;
+}
+function setQtyType(type){
+  currentQtyType = type==='bulk' ? 'bulk' : 'piece';
+  $('qtyTypePiece').classList.toggle('active', currentQtyType==='piece');
+  $('qtyTypeBulk').classList.toggle('active', currentQtyType==='bulk');
+}
+$('qtyTypePiece').onclick = ()=> setQtyType('piece');
+$('qtyTypeBulk').onclick = ()=> setQtyType('bulk');
+let currentSurgeActive = false;
+function renderSurgeToggle(){
+  $('surgeToggleBtn').classList.toggle('active', currentSurgeActive);
+  $('surgeToggleBtn').textContent = currentSurgeActive ? '🔥 Activée' : 'Désactivée';
+  $('surgeFields').style.display = currentSurgeActive ? 'block' : 'none';
+}
+$('surgeToggleBtn').onclick = ()=>{ currentSurgeActive = !currentSurgeActive; renderSurgeToggle(); };
+$('fabAdd').onclick = ()=> openEditSheet(null);
+$('cancelEditBtn').onclick = ()=> $('editOverlay').classList.remove('show');
+
+$('saveItemBtn').onclick = async ()=>{
+  const name = $('fName').value.trim();
+  const brand = $('fBrand').value.trim();
+  const price = parseFloat($('fPrice').value)||0;
+  const priceKg = parseFloat($('fPriceKg').value)||0;
+  const priceTonne = parseFloat($('fPriceTonne').value)||0;
+  const unitLengthM = parseFloat($('fUnitLengthM').value) || null;
+  const priceMeter = parseFloat($('fPriceMeter').value)||0;
+  const stock = computeCombinedBase();
+  const minStock = parseFloat($('fMinStock').value)||0;
+  const minStockUnit = $('fMinStockUnit').value || 'base';
+  const category = $('fCategory').value;
+  const unit = $('fUnit').value.trim() || 'unité';
+  const unitWeightKg = parseFloat($('fUnitWeightKg').value) || (category==='Ciment' ? CEMENT_BAG_KG : null);
+  const subcategory = $('subcatField').style.display !== 'none' ? ($('fSubcat').value || '') : '';
+  const diameter = $('diameterField').style.display !== 'none' ? (parseFloat($('fDiameter').value) || null) : null;
+  const surgeActive = currentSurgeActive;
+  const surgePercent = parseFloat($('fSurgePercent').value) || 0;
+  const surgeUntil = $('fSurgeUntil').value || null;
+  if(!name){ toast("Entrez un nom d'article", true); return; }
+  const qtyType = currentQtyType;
+  try{
+    if(editingItemId){
+      const idx = items.findIndex(i=>i.id===editingItemId);
+      if(idx>-1) items[idx] = {...items[idx], name,brand,price,priceKg,priceTonne,unitLengthM,priceMeter,stock,minStock,minStockUnit,category,subcategory,diameter,unit,unitWeightKg,qtyType,surgeActive,surgePercent,surgeUntil,photo:pendingPhoto,updatedAt:Date.now()};
+      toast("Article mis à jour");
+    } else {
+      const newItem = {id:genId(), name,brand,price,priceKg,priceTonne,unitLengthM,priceMeter,stock,minStock,minStockUnit,category,subcategory,diameter,unit,unitWeightKg,qtyType,surgeActive,surgePercent,surgeUntil,photo:pendingPhoto,createdAt:Date.now(),updatedAt:Date.now()};
+      items.push(newItem);
+      if(stock > 0) recordMovement(newItem, 'supply', stock, stock);
+      toast("Article ajouté");
+    }
+    saveItemsToStorage();
+    refreshUI();
+    $('editOverlay').classList.remove('show');
+  }catch(e){
+    toast("Erreur : "+e.message, true);
+  }
+};
+
+$('deleteItemBtn').onclick = ()=>{
+  if(!editingItemId) return;
+  if(!confirm("Supprimer définitivement cet article ?")) return;
+  try{
+    items = items.filter(i=>i.id!==editingItemId);
+    saveItemsToStorage();
+    refreshUI();
+    toast("Article supprimé");
+    $('editOverlay').classList.remove('show');
+  }catch(e){ toast("Erreur : "+e.message, true); }
+};
+
+/* ---------------- SELL / RESTOCK SHEET ---------------- */
+let sellUnits = [];       // altUnitsFor(sellingItem) — recomputed each time the sheet opens
+let sellUnitCode = 'base'; // which unit ('base' | 'kg' | 'tonne') the current transaction uses
+function openSellSheet(it){
+  sellingItem = it;
+  sellUnits = altUnitsFor(it);
+  sellUnitCode = 'base';
+  const u = findUnit(sellUnits, sellUnitCode);
+  qty = u.step;
+  sellMode = 'sell';
+  $('sellSheetTitle').innerHTML = `${escapeHtml(it.name)}<span class="qty-type-badge ${qtyTypeOf(it)}">${qtyTypeLabel(qtyTypeOf(it))}</span>`;
+  $('sellItemInfo').textContent = `Stock actuel : ${formatStockCompound(it)}`;
+  const photoEl = $('sellItemPhoto');
+  if(it.photo){ photoEl.src = it.photo; photoEl.style.display='block'; } else { photoEl.style.display='none'; }
+  renderSellUnitPicker();
+  renderQtyQuick();
+  updateQtyUI();
+  $('restockTonneVal').value = '';
+  $('restockPieceVal').value = '';
+  $('restockPieceLbl').textContent = unitMeansTonne(it.unit) ? 'Tonnes (bis)' : (it.unit || 'Pièces');
+  const tonneCapable = tonneFactorFor(it) !== null;
+  $('restockTonneVal').disabled = !tonneCapable;
+  $('restockTonneVal').placeholder = tonneCapable ? '0' : 'poids requis';
+  setRestockComboVisible(false);
+  $('restockBtn').style.display = 'block';
+  $('restockBtn').textContent = '+ Réassort';
+  $('editFromSellBtn').style.display = currentRole==='owner' ? 'block' : 'none';
+  $('sellOverlay').classList.add('show');
+}
+function setRestockComboVisible(show){
+  $('restockComboRow').style.display = show ? 'flex' : 'none';
+  $('qtyStepperRow').style.display = show ? 'none' : 'flex';
+  $('qtyQuick').style.display = show ? 'none' : 'flex';
+  $('sellUnitPickRow').style.display = show ? 'none' : (sellUnits.length>1 ? 'flex' : 'none');
+}
+function renderSellUnitPicker(){
+  const row = $('sellUnitPickRow');
+  if(sellUnits.length<=1){ row.style.display='none'; row.innerHTML=''; return; }
+  row.style.display='flex';
+  row.innerHTML = sellUnits.map(u=>`<button type="button" class="unit-pick-btn ${u.code===sellUnitCode?'active':''}" data-u="${u.code}">${escapeHtml(u.label)}</button>`).join('');
+  row.querySelectorAll('[data-u]').forEach(b=>{
+    b.onclick = ()=>{
+      sellUnitCode = b.dataset.u;
+      const u = findUnit(sellUnits, sellUnitCode);
+      qty = u.step;
+      renderSellUnitPicker();
+      renderQtyQuick();
+      updateQtyUI();
+    };
+  });
+}
+function renderQtyQuick(){
+  const wrap = $('qtyQuick');
+  const u = findUnit(sellUnits, sellUnitCode);
+  wrap.innerHTML = u.picks.map(p=>`<button type="button" class="qty-quick-btn" data-q="${p}">${formatQty(p)}</button>`).join('');
+  wrap.querySelectorAll('[data-q]').forEach(b=>{
+    b.onclick = ()=>{ qty = parseFloat(b.dataset.q); updateQtyUI(); };
+  });
+}
+function updateQtyTotals(){
+  if(!sellingItem) return;
+  if(sellMode==='restock'){ updateRestockComboPreview(); return; }
+  const u = findUnit(sellUnits, sellUnitCode);
+  // Use the unit's own explicit price (which may have been set separately for kg/tonne)
+  const pricePerUnit = u.price !== undefined ? u.price : round2((sellingItem.price||0) * u.factor);
+  const total = qty * pricePerUnit;
+  $('sellTotalTxt').textContent = sellMode==='sell'
+    ? `Total vente : ${fmt(total)} DJF (${formatQty(qty)} ${u.label})`
+    : `Ajout de ${formatQty(qty)} ${u.label} au stock`;
+  $('confirmSellBtn').textContent = sellMode==='sell' ? 'Confirmer la vente' : 'Confirmer le réassort';
+  const picks = $('qtyQuick').querySelectorAll('.qty-quick-btn');
+  picks.forEach(b=> b.classList.toggle('active', parseFloat(b.dataset.q)===qty));
+}
+function updateQtyUI(){
+  $('qtyVal').value = formatQty(qty);
+  updateQtyTotals();
+}
+$('qtyMinus').onclick = ()=>{
+  const step = findUnit(sellUnits, sellUnitCode).step;
+  qty = Math.max(step, round2(qty-step));
+  updateQtyUI();
+};
+$('qtyPlus').onclick = ()=>{
+  const step = findUnit(sellUnits, sellUnitCode).step;
+  qty = round2(qty+step);
+  updateQtyUI();
+};
+$('qtyVal').oninput = ()=>{
+  const v = parseFloat($('qtyVal').value);
+  qty = isNaN(v) ? 0 : v;
+  updateQtyTotals();
+};
+$('qtyVal').onblur = ()=>{
+  if(!qty || qty<=0) qty = findUnit(sellUnits, sellUnitCode).step;
+  updateQtyUI();
+};
+$('restockBtn').onclick = ()=>{
+  sellMode = sellMode==='sell' ? 'restock' : 'sell';
+  $('restockBtn').textContent = sellMode==='sell' ? '+ Réassort' : '← Vendre';
+  setRestockComboVisible(sellMode==='restock');
+  updateRestockComboPreview();
+  updateQtyTotals();
+};
+function updateRestockComboPreview(){
+  if(!sellingItem || sellMode!=='restock') return;
+  const add = comboAddBaseQty(sellingItem, $('restockTonneVal').value, $('restockPieceVal').value);
+  $('sellTotalTxt').textContent = add>0
+    ? `Ajout : ${formatStockCompound(sellingItem, add)} · nouveau stock : ${formatStockCompound(sellingItem, round2(sellingItem.stock+add))}`
+    : `Entrez une quantité à ajouter`;
+  $('confirmSellBtn').textContent = 'Confirmer le réassort';
+}
+$('restockTonneVal').oninput = updateRestockComboPreview;
+$('restockPieceVal').oninput = updateRestockComboPreview;
+$('cancelSellBtn').onclick = ()=> $('sellOverlay').classList.remove('show');
+$('editFromSellBtn').onclick = ()=>{
+  if(!sellingItem) return;
+  $('sellOverlay').classList.remove('show');
+  openEditSheet(sellingItem);
+};
+
+$('confirmSellBtn').onclick = ()=>{
+  if(!sellingItem) return;
+  const idx = items.findIndex(i=>i.id===sellingItem.id);
+  if(idx===-1) return;
+  if(sellMode==='restock'){
+    const add = comboAddBaseQty(sellingItem, $('restockTonneVal').value, $('restockPieceVal').value);
+    if(!add || add<=0){ toast("Quantité invalide", true); return; }
+    try{
+      items[idx].stock = round2(items[idx].stock + add);
+      items[idx].updatedAt = Date.now();
+      recordMovement(items[idx], 'supply', add, items[idx].stock, null, ` (${formatStockCompound(sellingItem, add)})`);
+      toast(`Réassort : +${formatStockCompound(sellingItem, add)}`);
+      saveItemsToStorage();
+      refreshUI();
+      $('sellOverlay').classList.remove('show');
+    }catch(e){
+      toast("Erreur : "+e.message, true);
+    }
+    return;
+  }
+  if(!qty || qty<=0){ toast("Quantité invalide", true); return; }
+  const u = findUnit(sellUnits, sellUnitCode);
+  const baseQty = round2(qty * u.factor); // always convert back to the item's base stock unit
+  const soldAsTxt = u.code==='base' ? '' : ` (${formatQty(qty)} ${u.label})`;
+  const stockNote = u.code==='base' ? '' : ` (-${formatQty(baseQty)} ${sellingItem.unit||''} du stock)`;
+  try{
+    if(baseQty > items[idx].stock){ toast("Stock insuffisant", true); return; }
+    items[idx].stock = round2(items[idx].stock - baseQty);
+    items[idx].updatedAt = Date.now();
+    recordMovement(items[idx], 'depleted', baseQty, items[idx].stock, null, soldAsTxt);
+    toast(`Vente enregistrée : ${formatQty(qty)} ${u.label}${stockNote}`);
+    saveItemsToStorage();
+    refreshUI();
+    $('sellOverlay').classList.remove('show');
+  }catch(e){
+    toast("Erreur : "+e.message, true);
+  }
+};
+
+/* ---------------- HISTORY SHEET ---------------- */
+let historyFilter = 'all';
+function fmtDate(ts){
+  const d = new Date(ts);
+  const today = new Date();
+  const isToday = d.toDateString()===today.toDateString();
+  const time = d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+  if(isToday) return `Aujourd'hui · ${time}`;
+  return d.toLocaleDateString('fr-FR',{day:'2-digit',month:'short'}) + ` · ${time}`;
+}
+function renderHistory(){
+  const wrap = $('historyList');
+  let list = historyFilter==='all' ? stockHistory : stockHistory.filter(h=>h.type===historyFilter);
+  if(list.length===0){
+    wrap.innerHTML = `<div class="hist-empty">Aucun mouvement enregistré pour le moment.</div>`;
+    return;
+  }
+  wrap.innerHTML = list.map(h=>{
+    const isSupply = h.type==='supply';
+    return `
+      <div class="hist-entry">
+        <div class="hist-icon ${h.type}">${isSupply ? '↑' : '↓'}</div>
+        <div class="hist-body">
+          <div class="hist-name">${escapeHtml(h.itemName)}</div>
+          <div class="hist-meta">${fmtDate(h.at)} · ${h.role==='owner'?'Propriétaire':'Caissier'}${h.soldAs?' · vendu'+escapeHtml(h.soldAs):''} · stock après : ${formatQty(h.stockAfter)} ${escapeHtml(h.unit||'')}</div>
+        </div>
+        <div class="hist-qty ${h.type}">${isSupply?'+':'−'}${formatQty(h.qty)}</div>
+      </div>`;
+  }).join('');
+}
+$('historyBtn').onclick = ()=>{ renderHistory(); $('historyOverlay').classList.add('show'); };
+$('recapBtn').onclick = ()=>{ recapCategory='Tous'; recapSubcategory='Tous'; renderRecapChips(); renderRecap(); $('recapOverlay').classList.add('show'); };
+$('closeRecapBtn').onclick = ()=> $('recapOverlay').classList.remove('show');
+let recapCategory = 'Tous';
+let recapSubcategory = 'Tous';
+function renderRecapChips(){
+  const wrap = $('recapCatChips');
+  const present = ["Tous", ...CATS.filter(c=>items.some(i=>i.category===c))];
+  wrap.innerHTML = present.map(c=>`<button type="button" class="chip ${c===recapCategory?'active':''}" data-rc="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('');
+  wrap.querySelectorAll('[data-rc]').forEach(chip=>{
+    chip.onclick = ()=>{ recapCategory = chip.dataset.rc; recapSubcategory='Tous'; renderRecapChips(); renderRecap(); };
+  });
+  const subWrap = $('recapSubChips');
+  const list = subcatList(recapCategory);
+  const presentSubs = list ? list.filter(s=> items.some(i=>i.category===recapCategory && i.subcategory===s.name)) : [];
+  if(recapCategory==='Tous' || !list || presentSubs.length===0){
+    subWrap.style.display='none'; subWrap.innerHTML=''; return;
+  }
+  subWrap.style.display='flex';
+  const options = [{name:"Tous"}, ...presentSubs];
+  subWrap.innerHTML = options.map(s=>`<button type="button" class="chip ${s.name===recapSubcategory?'active':''}" data-rs="${escapeHtml(s.name)}">${escapeHtml(s.icon?s.icon+' '+s.name:s.name)}</button>`).join('');
+  subWrap.querySelectorAll('[data-rs]').forEach(chip=>{
+    chip.onclick = ()=>{ recapSubcategory = chip.dataset.rs; renderRecapChips(); renderRecap(); };
+  });
+}
+/* Full stock recap: every item, filterable by category/subcategory like
+   the main list, each showing its compound quantity (tons+pieces when
+   applicable, plain quantity otherwise) plus a grand total tonnage across
+   every item that's tracked in bulk — regardless of the active filter, so
+   the top-line total always reflects the whole stock. */
+function renderRecap(){
+  const tracked = items.filter(i=> tonneFactorFor(i)!==null);
+  const totalTonnes = tracked.reduce((s,i)=> s + (i.stock / tonneFactorFor(i)), 0);
+  $('recapTotal').textContent = tracked.length
+    ? `${round2(totalTonnes)} tonne(s) au total, sur ${items.length} article(s)`
+    : `${items.length} article(s) au total`;
+  const filtered = items.filter(i=>{
+    if(recapCategory!=='Tous' && i.category!==recapCategory) return false;
+    if(recapCategory!=='Tous' && recapSubcategory!=='Tous' && i.subcategory!==recapSubcategory) return false;
+    return true;
+  }).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+  const wrap = $('recapList');
+  if(!filtered.length){
+    wrap.innerHTML = `<div class="hist-empty">Aucun article dans cette catégorie.</div>`;
+    return;
+  }
+  wrap.innerHTML = filtered.map(i=>{
+    const st = stockState(i);
+    let catLine = i.category||'—';
+    if(i.subcategory) catLine += ' · ' + i.subcategory;
+    return `
+      <div class="hist-entry">
+        <div class="hist-icon ${st==='out'?'depleted':'supply'}">${st==='out'?'✕':st==='low'?'!':'✓'}</div>
+        <div class="hist-body">
+          <div class="hist-name">${escapeHtml(i.name)}</div>
+          <div class="hist-meta">${escapeHtml(catLine)} · ${escapeHtml(formatStockCompound(i))}${st!=='ok' ? (st==='out'?' · ÉPUISÉ':' · STOCK BAS') : ''}</div>
+        </div>
+      </div>`;
+  }).join('');
+}
+$('closeHistoryBtn').onclick = ()=> $('historyOverlay').classList.remove('show');
+document.querySelectorAll('.hist-filters .chip').forEach(chip=>{
+  chip.onclick = ()=>{
+    document.querySelectorAll('.hist-filters .chip').forEach(c=>c.classList.remove('active'));
+    chip.classList.add('active');
+    historyFilter = chip.dataset.hf;
+    renderHistory();
+  };
+});
+
+/* ---------------- INVOICES (factures) ---------------- */
+const PAYMENT_METHODS = [
+  {id:'cash', label:'💵 Espèces'},
+  {id:'waafi', label:'📱 Waafi'},
+  {id:'dmoney', label:'📱 D-Money'},
+  {id:'card', label:'💳 Carte'},
+  {id:'credit', label:'📝 Crédit'}
+];
+let invLines = [];      // [{itemId, name, parts:[{code,label,factor,price,qty}, ...]}]
+let expandedLineId = null; // only one invoice line shows its input fields at a time — the rest collapse to a short summary
+let invPayment = 'cash';
+let currentViewingInvoice = null;
+
+function renderPayChips(){
+  const wrap = $('invPayChips');
+  wrap.innerHTML = PAYMENT_METHODS.map(p=>
+    `<button type="button" class="pay-chip ${p.id===invPayment?'active':''}" data-pay="${p.id}">${p.label}</button>`
+  ).join('');
+  wrap.querySelectorAll('.pay-chip').forEach(chip=>{
+    chip.onclick = ()=>{ invPayment = chip.dataset.pay; renderPayChips(); };
+  });
+}
+
+let editingInvoiceId = null; // set while modifying an already-created invoice instead of making a new one
+function openInvoiceCreate(){
+  invLines = [];
+  expandedLineId = null;
+  editingInvoiceId = null;
+  invPayment = 'cash';
+  $('invClientName').value = '';
+  $('invClientPhone').value = '';
+  $('invNote').value = '';
+  $('invItemSearch').value = '';
+  $('invSearchResults').style.display = 'none';
+  $('invoiceSheetTitle').textContent = 'Nouvelle facture';
+  $('createInvoiceBtn').textContent = 'Créer la facture';
+  renderPayChips();
+  renderInvLines();
+  $('invoiceListOverlay').classList.remove('show');
+  $('invoiceOverlay').classList.add('show');
+  setTimeout(()=> $('invItemSearch').focus(), 200);
+}
+$('fabInvoice').onclick = openInvoiceCreate;
+$('newInvoiceFromListBtn').onclick = openInvoiceCreate;
+$('cancelInvoiceBtn').onclick = ()=>{ editingInvoiceId = null; $('invoiceOverlay').classList.remove('show'); };
+
+/* Reopens the invoice-creation sheet pre-filled from an existing invoice,
+   so the owner can add/remove items on it instead of only being able to
+   create brand-new invoices. Saving goes through createInvoiceBtn too,
+   which branches on editingInvoiceId to update in place (see below) —
+   snapshotting the pre-edit state the first time, and moving the invoice
+   from "Factures" to "Modifiées" in the list. */
+function openInvoiceEdit(inv){
+  editingInvoiceId = inv.id;
+  invLines = [];
+  expandedLineId = null;
+  invPayment = inv.payment || 'cash';
+  $('invClientName').value = inv.client || '';
+  $('invClientPhone').value = inv.phone || '';
+  $('invNote').value = inv.note || '';
+  $('invItemSearch').value = '';
+  $('invSearchResults').style.display = 'none';
+  const grouped = {};
+  inv.items.forEach(it=>{
+    if(!grouped[it.itemId]) grouped[it.itemId] = { itemId: it.itemId, name: it.name, entries: [] };
+    grouped[it.itemId].entries.push(it);
+  });
+  Object.values(grouped).forEach(g=>{
+    const catalogItem = items.find(i=>i.id===g.itemId);
+    let parts;
+    if(catalogItem){
+      parts = altUnitsFor(catalogItem).map(u=>({
+        code: u.code, label: u.code==='base' ? 'Pièce' : u.label,
+        factor: u.factor, price: u.price, qty: 0
+      }));
+    } else {
+      // catalog item was deleted since — rebuild a minimal line from what's stored so the edit still works
+      parts = g.entries.map(e=>({ code: e.unitCode||'base', label: e.unit||'Pièce', factor: 1, price: e.price, qty: 0 }));
+    }
+    g.entries.forEach(e=>{
+      const p = parts.find(pp=>pp.code===(e.unitCode||'base'));
+      if(p){ p.price = e.price; p.qty = e.qty; }
+    });
+    invLines.push({ itemId: g.itemId, name: g.name, parts });
+  });
+  $('invoiceSheetTitle').textContent = `Modifier facture ${inv.number}`;
+  $('createInvoiceBtn').textContent = 'Enregistrer les modifications';
+  renderPayChips();
+  renderInvLines();
+  $('invoiceViewOverlay').classList.remove('show');
+  $('invoiceListOverlay').classList.remove('show');
+  $('invoiceOverlay').classList.add('show');
+}
+
+$('invItemSearch').oninput = e=>{
+  const term = e.target.value.trim().toLowerCase();
+  const box = $('invSearchResults');
+  if(!term){ box.style.display='none'; box.innerHTML=''; return; }
+  const matches = items.filter(i=> i.name.toLowerCase().includes(term)).slice(0,8);
+  if(matches.length===0){
+    box.innerHTML = `<div class="inv-search-empty">Aucun article trouvé</div>`;
+    box.style.display='block';
+    return;
+  }
+  box.innerHTML = matches.map(it=>{
+    const out = it.stock<=0;
+    return `<div class="inv-search-item" data-id="${it.id}">
+      <div>
+        <div class="inv-search-name">${escapeHtml(it.name)}</div>
+        <div class="inv-search-meta">${out?'Épuisé · ':''}Stock : ${formatQty(it.stock)} ${escapeHtml(it.unit||'')}</div>
+      </div>
+      <div class="inv-search-price">${fmt(altUnitsFor(it)[0].price)} DJF${isSurgeActive(it) ? ' 🔥' : ''}</div>
+    </div>`;
+  }).join('');
+  box.style.display='block';
+  box.querySelectorAll('.inv-search-item').forEach(row=>{
+    row.onclick = ()=>{
+      const it = items.find(i=>i.id===row.dataset.id);
+      if(it) addInvoiceLine(it);
+      $('invItemSearch').value = '';
+      box.style.display='none'; box.innerHTML='';
+    };
+  });
+};
+
+/* ---- Invoice lines: tonne / pièce / kg as separate, addable inputs ----
+   Instead of picking ONE unit and typing ONE quantity, each line shows an
+   input per unit the item actually supports (tonne / pièce / kg / m) —
+   e.g. "2 tonnes + 3 pièces" of cement on the very same line, each priced
+   at its own rate, instead of adding the item twice with different units.
+   The base/pièce unit is always labelled "Pièce" here (a generic term),
+   regardless of the item's configured unit name (sac, barre, etc.), so
+   the three inputs read consistently across every item.
+
+   Only ONE line is ever expanded (showing its input fields) at a time —
+   accordion-style — so adding several items to an invoice doesn't turn
+   into a huge scroll. Every other line collapses to a one-line summary
+   like "1 tonne + 3 pièces — 23 600 DJF"; tapping it re-expands it (and
+   collapses whatever was open). */
+function addInvoiceLine(it){
+  const existing = invLines.find(l=>l.itemId===it.id);
+  if(existing){
+    expandedLineId = it.id; // already on the invoice — just re-open it for editing
+    renderInvLines();
+    return;
+  }
+  if(it.stock<=0){ toast(`Rupture de stock : ${it.name}`, true); return; }
+  const parts = altUnitsFor(it).map(u=>({
+    code: u.code,
+    label: u.code==='base' ? 'Pièce' : u.label,
+    factor: u.factor,
+    price: u.price,
+    qty: 0
+  }));
+  invLines.push({ itemId: it.id, name: it.name, parts });
+  expandedLineId = it.id;
+  renderInvLines();
+}
+function expandInvoiceLine(itemId){
+  expandedLineId = itemId;
+  renderInvLines();
+}
+function collapseInvoiceLine(itemId){
+  // Manual collapse (✓ Valider) — lets the seller close the current card
+  // right away even when it's the only item on the invoice, instead of
+  // only relying on adding a next item to trigger the auto-collapse.
+  if(expandedLineId===itemId) expandedLineId = null;
+  renderInvLines();
+}
+function removeInvoiceLine(itemId){
+  invLines = invLines.filter(l=>l.itemId!==itemId);
+  if(expandedLineId===itemId) expandedLineId = null;
+  renderInvLines();
+}
+function lineSummaryText(l){
+  const used = l.parts.filter(p=>p.qty>0);
+  if(!used.length) return 'Aucune quantité définie';
+  return used.map(p=>`${formatQty(p.qty)} ${p.label}`).join(' + ');
+}
+function lineBaseQty(line){
+  return round2(line.parts.reduce((s,p)=> s + p.qty*p.factor, 0));
+}
+function lineTotal(line){
+  return round2(line.parts.reduce((s,p)=> s + p.qty*p.price, 0));
+}
+/* After any single part changes, re-check the line's TOTAL (all parts
+   combined, converted to base units) against real stock — and if it's
+   over, scale back just the part that was edited rather than the whole
+   line, so the seller isn't fighting fields they didn't touch. */
+function clampLinePartToStock(line, changedCode){
+  const it = items.find(i=>i.id===line.itemId);
+  if(!it) return;
+  const changed = line.parts.find(p=>p.code===changedCode);
+  if(!changed) return;
+  const othersBase = line.parts.filter(p=>p.code!==changedCode).reduce((s,p)=> s + p.qty*p.factor, 0);
+  const maxForChanged = Math.max(0, (it.stock - othersBase) / (changed.factor||1));
+  if(changed.qty > maxForChanged + 1e-9){
+    changed.qty = round2(maxForChanged);
+    toast(`Stock insuffisant : ${formatStockCompound(it)} disponible(s)`, true);
+  }
+}
+function changeInvoiceLinePartQty(itemId, code, delta){
+  const line = invLines.find(l=>l.itemId===itemId);
+  if(!line) return;
+  const part = line.parts.find(p=>p.code===code);
+  if(!part) return;
+  const step = code==='tonne' ? 0.25 : 1;
+  part.qty = Math.max(0, round2(part.qty + delta*step));
+  clampLinePartToStock(line, code);
+  renderInvLines();
+}
+function setInvoiceLinePartQty(itemId, code, val){
+  const line = invLines.find(l=>l.itemId===itemId);
+  if(!line) return;
+  const part = line.parts.find(p=>p.code===code);
+  if(!part) return;
+  const n = parseFloat(val);
+  part.qty = (isNaN(n) || n<0) ? 0 : round2(n);
+  clampLinePartToStock(line, code);
+  renderInvLines();
+}
+function setInvoiceLinePartPrice(itemId, code, val){
+  const line = invLines.find(l=>l.itemId===itemId);
+  if(!line) return;
+  const part = line.parts.find(p=>p.code===code);
+  if(!part) return;
+  const n = parseFloat(val);
+  part.price = isNaN(n) ? 0 : n;
+  renderInvLines();
+}
+function calcInvoiceTotal(){
+  return round2(invLines.reduce((s,l)=> s + lineTotal(l), 0));
+}
+const PART_ORDER = { tonne:0, base:1, kg:2, metre:3 };
+function renderInvLines(){
+  const wrap = $('invLinesWrap');
+  const empty = invLines.length===0;
+  $('invTotalVal').textContent = `${fmt(calcInvoiceTotal())} DJF`;
+  if(empty){
+    wrap.innerHTML = `<div class="inv-empty-hint" id="invLinesEmpty">Aucun article ajouté pour l'instant.</div>`;
+    return;
+  }
+  wrap.innerHTML = invLines.map(l=>{
+    const it = items.find(i=>i.id===l.itemId);
+    if(l.itemId !== expandedLineId){
+      // Collapsed: just a name + short summary of what's been entered so
+      // far, tap anywhere on it to expand and edit.
+      return `
+      <div class="inv-line collapsed" data-id="${l.itemId}">
+        <div class="inv-line-top">
+          <div class="inv-line-name">${escapeHtml(l.name)}</div>
+          <button type="button" class="inv-line-rm" data-rm="${l.itemId}">✕</button>
+        </div>
+        <div class="inv-line-summary" data-expand="${l.itemId}">
+          <span class="inv-line-summary-qty">${escapeHtml(lineSummaryText(l))}</span>
+          <span class="inv-line-summary-total">${fmt(lineTotal(l))} DJF</span>
+        </div>
+      </div>`;
+    }
+    const sortedParts = [...l.parts].sort((a,b)=> (PART_ORDER[a.code]??9) - (PART_ORDER[b.code]??9));
+    const partsHtml = sortedParts.map(p=>`
+      <div class="inv-line-part" data-part="${p.code}">
+        <div class="inv-line-part-top">
+          <div class="inv-line-part-label">${escapeHtml(p.label)}</div>
+          <div class="inv-line-qty">
+            <button type="button" class="inv-qty-btn" data-qm="${l.itemId}" data-code="${p.code}">−</button>
+            <input type="number" class="inv-qty-num" inputmode="decimal" step="any" value="${formatQty(p.qty)}" data-qty="${l.itemId}" data-code="${p.code}">
+            <button type="button" class="inv-qty-btn" data-qp="${l.itemId}" data-code="${p.code}">+</button>
+          </div>
+        </div>
+        <div class="inv-line-part-bottom">
+          <input type="number" class="inv-line-part-price" inputmode="decimal" step="any" value="${p.price}" data-price="${l.itemId}" data-code="${p.code}">
+          <div class="inv-line-part-total">${fmt(p.price*p.qty)} DJF</div>
+        </div>
+      </div>`).join('');
+    return `
+    <div class="inv-line" data-id="${l.itemId}">
+      <div class="inv-line-top">
+        <div class="inv-line-name">${escapeHtml(l.name)}</div>
+        <button type="button" class="inv-line-rm" data-rm="${l.itemId}">✕</button>
+      </div>
+      ${it ? `<div class="hint" style="margin:0 0 4px;">Disponible : ${escapeHtml(formatStockCompound(it))}</div>` : ''}
+      ${partsHtml}
+      <div class="inv-line-part" style="display:flex;justify-content:space-between;align-items:center;">
+        <div class="inv-line-part-label" style="font-size:12.5px;">Total article</div>
+        <div class="inv-line-part-total" style="font-size:14px;">${fmt(lineTotal(l))} DJF</div>
+      </div>
+      <button type="button" class="inv-line-validate-btn" data-validate="${l.itemId}">✓ Valider cet article</button>
+    </div>
+  `;
+  }).join('');
+  wrap.querySelectorAll('[data-rm]').forEach(b=> b.onclick = ()=> removeInvoiceLine(b.dataset.rm));
+  wrap.querySelectorAll('[data-expand]').forEach(el=> el.onclick = ()=> expandInvoiceLine(el.dataset.expand));
+  wrap.querySelectorAll('[data-validate]').forEach(b=> b.onclick = ()=> collapseInvoiceLine(b.dataset.validate));
+  wrap.querySelectorAll('[data-qm]').forEach(b=> b.onclick = ()=> changeInvoiceLinePartQty(b.dataset.qm, b.dataset.code, -1));
+  wrap.querySelectorAll('[data-qp]').forEach(b=> b.onclick = ()=> changeInvoiceLinePartQty(b.dataset.qp, b.dataset.code, 1));
+  wrap.querySelectorAll('[data-qty]').forEach(inp=> inp.onchange = ()=> setInvoiceLinePartQty(inp.dataset.qty, inp.dataset.code, inp.value));
+  wrap.querySelectorAll('[data-price]').forEach(inp=> inp.onchange = ()=> setInvoiceLinePartPrice(inp.dataset.price, inp.dataset.code, inp.value));
+}
+
+$('createInvoiceBtn').onclick = ()=>{
+  if(invLines.length===0){ toast("Ajoutez au moins un article", true); return; }
+  const usedLines = invLines.filter(l=> l.parts.some(p=>p.qty>0));
+  if(usedLines.length===0){ toast("Entrez au moins une quantité", true); return; }
+
+  if(editingInvoiceId){
+    saveInvoiceEdit(usedLines);
+    return;
+  }
+
+  // verify stock availability before touching anything — always compared
+  // in the item's base stock unit, summing every part on the line together
+  for(const l of usedLines){
+    const it = items.find(i=>i.id===l.itemId);
+    if(!it){ toast(`Article introuvable : ${l.name}`, true); return; }
+    if(lineBaseQty(l) > it.stock + 1e-9){ toast(`Stock insuffisant : ${l.name}`, true); return; }
+  }
+  const number = nextInvoiceNumber();
+  const flatItems = usedLines.flatMap(l=>
+    l.parts.filter(p=>p.qty>0).map(p=>({
+      itemId: l.itemId, name: l.name, unit: p.label, unitCode: p.code,
+      qtyType: p.code==='base' ? qtyTypeOf(items.find(i=>i.id===l.itemId)) : 'bulk',
+      price: p.price, qty: p.qty, baseQty: round2(p.qty*p.factor)
+    }))
+  );
+  const invoice = {
+    id: genId(),
+    number,
+    client: $('invClientName').value.trim(),
+    phone: $('invClientPhone').value.trim(),
+    items: flatItems,
+    total: calcInvoiceTotal(),
+    payment: invPayment,
+    note: $('invNote').value.trim(),
+    role: currentRole,
+    createdAt: Date.now(),
+    edited: false,
+    editedAt: null,
+    originalSnapshot: null
+  };
+  try{
+    usedLines.forEach(l=>{
+      const idx = items.findIndex(i=>i.id===l.itemId);
+      if(idx===-1) return;
+      const baseQty = lineBaseQty(l);
+      const soldAsParts = l.parts.filter(p=>p.qty>0).map(p=> `${formatQty(p.qty)} ${p.label}`).join(' + ');
+      const soldAs = ` (${soldAsParts})`;
+      items[idx].stock = round2(items[idx].stock - baseQty);
+      items[idx].updatedAt = Date.now();
+      recordMovement(items[idx], 'depleted', baseQty, items[idx].stock, number, soldAs);
+    });
+    saveItemsToStorage();
+    invoices.unshift(invoice);
+    saveInvoices();
+    refreshUI();
+    $('invoiceOverlay').classList.remove('show');
+    toast(`Facture ${number} créée`);
+    openInvoiceView(invoice);
+  }catch(e){
+    toast("Erreur : "+e.message, true);
+  }
+};
+
+/* ---- Editing an already-created invoice ----
+   Instead of trying to diff old vs. new line-by-line (fragile once units
+   get mixed), we simply undo the invoice's original stock impact in full
+   (adding every original line's baseQty back), then re-apply the new set
+   of lines exactly like a fresh sale — checking availability against the
+   now-restored stock. The very first time an invoice is edited, its
+   pre-edit state (items + total) is snapshotted into originalSnapshot so
+   it's never lost; later edits keep that same original, only the current
+   items/total move forward. */
+function saveInvoiceEdit(usedLines){
+  const inv = invoices.find(i=>i.id===editingInvoiceId);
+  if(!inv){ toast("Facture introuvable", true); return; }
+
+  // Restore stock from the invoice's CURRENT (pre-edit) items first, so
+  // the availability check below reflects true remaining stock.
+  const restoreMap = {};
+  inv.items.forEach(it=>{
+    const baseQty = (it.baseQty!==undefined) ? it.baseQty : it.qty; // older invoices predating baseQty just assume base unit
+    restoreMap[it.itemId] = (restoreMap[it.itemId]||0) + baseQty;
+  });
+  Object.entries(restoreMap).forEach(([itemId, baseQty])=>{
+    const idx = items.findIndex(i=>i.id===itemId);
+    if(idx!==-1) items[idx].stock = round2(items[idx].stock + baseQty);
+  });
+
+  for(const l of usedLines){
+    const it = items.find(i=>i.id===l.itemId);
+    if(!it){ toast(`Article introuvable : ${l.name}`, true); return; }
+    if(lineBaseQty(l) > it.stock + 1e-9){
+      toast(`Stock insuffisant : ${l.name}`, true);
+      // undo the restoration since we're bailing out
+      Object.entries(restoreMap).forEach(([itemId, baseQty])=>{
+        const idx = items.findIndex(i=>i.id===itemId);
+        if(idx!==-1) items[idx].stock = round2(items[idx].stock - baseQty);
+      });
+      return;
+    }
+  }
+
+  if(!inv.edited){
+    inv.originalSnapshot = { items: JSON.parse(JSON.stringify(inv.items)), total: inv.total };
+  }
+
+  const flatItems = usedLines.flatMap(l=>
+    l.parts.filter(p=>p.qty>0).map(p=>({
+      itemId: l.itemId, name: l.name, unit: p.label, unitCode: p.code,
+      qtyType: p.code==='base' ? qtyTypeOf(items.find(i=>i.id===l.itemId)) : 'bulk',
+      price: p.price, qty: p.qty, baseQty: round2(p.qty*p.factor)
+    }))
+  );
+
+  usedLines.forEach(l=>{
+    const idx = items.findIndex(i=>i.id===l.itemId);
+    if(idx===-1) return;
+    const baseQty = lineBaseQty(l);
+    const soldAsParts = l.parts.filter(p=>p.qty>0).map(p=> `${formatQty(p.qty)} ${p.label}`).join(' + ');
+    items[idx].stock = round2(items[idx].stock - baseQty);
+    items[idx].updatedAt = Date.now();
+    recordMovement(items[idx], 'depleted', baseQty, items[idx].stock, inv.number, ` (modification — ${soldAsParts})`);
+  });
+
+  inv.items = flatItems;
+  inv.total = calcInvoiceTotal();
+  inv.client = $('invClientName').value.trim();
+  inv.phone = $('invClientPhone').value.trim();
+  inv.payment = invPayment;
+  inv.note = $('invNote').value.trim();
+  inv.edited = true;
+  inv.editedAt = Date.now();
+
+  saveItemsToStorage();
+  saveInvoices();
+  refreshUI();
+  editingInvoiceId = null;
+  $('invoiceOverlay').classList.remove('show');
+  toast(`Facture ${inv.number} modifiée`);
+  openInvoiceView(inv);
+}
+
+/* ---- Invoice list ---- */
+let invoiceListTab = 'original'; // 'original' = never edited, 'modified' = edited at least once
+function renderInvoiceList(){
+  const term = $('invoiceSearchInput').value.trim().toLowerCase();
+  const wrap = $('invoiceListWrap');
+  let list = invoices.filter(inv => invoiceListTab==='modified' ? !!inv.edited : !inv.edited);
+  if(term){
+    list = list.filter(inv =>
+      (inv.client||'').toLowerCase().includes(term) ||
+      inv.number.toLowerCase().includes(term) ||
+      inv.items.some(it=> it.name.toLowerCase().includes(term))
+    );
+  }
+  if(list.length===0){
+    wrap.innerHTML = `<div class="inv-empty-hint">${invoiceListTab==='modified' ? 'Aucune facture modifiée pour le moment.' : 'Aucune facture pour le moment.'}</div>`;
+    return;
+  }
+  wrap.innerHTML = list.map(inv=>{
+    const pay = PAYMENT_METHODS.find(p=>p.id===inv.payment);
+    const d = new Date(inv.createdAt);
+    return `
+      <div class="inv-card" data-id="${inv.id}">
+        <div class="inv-card-top">
+          <div>
+            <div class="inv-card-num">${escapeHtml(inv.number)}${inv.edited ? ' <span class="edited-badge">MODIFIÉE</span>' : ''}</div>
+            <div class="inv-card-client">${escapeHtml(inv.client || 'Client comptoir')}</div>
+          </div>
+          <div class="inv-card-total">${fmt(inv.total)} DJF</div>
+        </div>
+        <div class="inv-card-meta">
+          <span>${d.toLocaleDateString('fr-FR',{day:'2-digit',month:'short'})} · ${d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}</span>
+          <span class="inv-pay-tag ${inv.payment==='credit'?'credit':''}">${pay?pay.label:inv.payment}</span>
+          <span>${inv.items.length} article${inv.items.length>1?'s':''}</span>
+        </div>
+      </div>`;
+  }).join('');
+  wrap.querySelectorAll('.inv-card').forEach(card=>{
+    card.onclick = ()=>{
+      const inv = invoices.find(i=>i.id===card.dataset.id);
+      if(inv) openInvoiceView(inv);
+    };
+  });
+}
+$('invoiceListBtn').onclick = ()=>{ renderInvoiceList(); $('invoiceListOverlay').classList.add('show'); };
+$('closeInvoiceListBtn').onclick = ()=> $('invoiceListOverlay').classList.remove('show');
+$('invoiceSearchInput').oninput = renderInvoiceList;
+$('invoiceTabChips').querySelectorAll('[data-invtab]').forEach(chip=>{
+  chip.onclick = ()=>{
+    invoiceListTab = chip.dataset.invtab;
+    $('invoiceTabChips').querySelectorAll('[data-invtab]').forEach(c=> c.classList.toggle('active', c===chip));
+    renderInvoiceList();
+  };
+});
+
+/* ---- Store settings (logo/name/phone) ---- */
+function openStoreSettings(){
+  $('storeName').value = storeInfo.name || '';
+  $('storePhone').value = storeInfo.phone || '';
+  setStoreLogoPreview(storeInfo.logo || null);
+  $('storeSettingsOverlay').classList.add('show');
+}
+function setStoreLogoPreview(dataUrl){
+  if(dataUrl){
+    $('storeLogoPreview').src = dataUrl;
+    $('storeLogoPreviewWrap').style.display = 'block';
+    $('storeLogoUploadLabel').style.display = 'none';
+  } else {
+    $('storeLogoPreviewWrap').style.display = 'none';
+    $('storeLogoUploadLabel').style.display = 'flex';
+    $('fStoreLogo').value = '';
+  }
+}
+$('storeSettingsBtn').onclick = openStoreSettings;
+$('closeStoreSettingsBtn').onclick = ()=> $('storeSettingsOverlay').classList.remove('show');
+$('fStoreLogo').onchange = async (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  try{
+    const compressed = await compressImage(file, 400, 0.8);
+    setStoreLogoPreview(compressed);
+  }catch(err){
+    toast("Impossible de charger le logo", true);
+  }
+};
+$('changeStoreLogoBtn').onclick = ()=> $('fStoreLogo').click();
+$('removeStoreLogoBtn').onclick = ()=> setStoreLogoPreview(null);
+$('saveStoreSettingsBtn').onclick = ()=>{
+  storeInfo = {
+    name: $('storeName').value.trim(),
+    phone: $('storePhone').value.trim(),
+    logo: $('storeLogoPreviewWrap').style.display!=='none' ? $('storeLogoPreview').src : null
+  };
+  saveStoreInfo();
+  toast("Informations de la boutique enregistrées");
+  $('storeSettingsOverlay').classList.remove('show');
+};
+
+/* ---- Invoice view / share ---- */
+function buildInvoiceShareText(inv){
+  const lines = inv.items.map(it=> `${it.name} — ${formatQty(it.qty)} ${it.unit||''} (${qtyTypeOf(it)==='bulk'?'vrac':'pièces'}) — ${fmt(it.price*it.qty)} DJF`);
+  const pay = PAYMENT_METHODS.find(p=>p.id===inv.payment);
+  const d = new Date(inv.createdAt);
+  let txt = `${storeInfo.name || 'Quincaillerie'} — Facture ${inv.number}\n`;
+  if(storeInfo.phone) txt += `Tél : ${storeInfo.phone}\n`;
+  txt += `${d.toLocaleDateString('fr-FR')} ${d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}\n`;
+  if(inv.client) txt += `Client : ${inv.client}\n`;
+  txt += `\n${lines.join('\n')}\n\n`;
+  txt += `TOTAL : ${fmt(inv.total)} DJF\n`;
+  txt += `Paiement : ${pay?pay.label.replace(/^\S+\s/,''):inv.payment}`;
+  if(inv.note) txt += `\nNote : ${inv.note}`;
+  return txt;
+}
+/* ---- Invoice → PNG image ----
+   Drawn by hand on a <canvas> (no external library, so it still works
+   offline / opened as a local file). Two-pass: draw onto a generously
+   tall canvas first, then crop to the actual content height. */
+function loadImageEl(src){
+  return new Promise((resolve,reject)=>{
+    const img = new Image();
+    img.onload = ()=>resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+function fitText(ctx, text, maxWidth){
+  if(ctx.measureText(text).width <= maxWidth) return text;
+  let t = text;
+  while(t.length>1 && ctx.measureText(t+'…').width > maxWidth){ t = t.slice(0,-1); }
+  return t+'…';
+}
+async function renderInvoiceToCanvas(inv){
+  const pay = PAYMENT_METHODS.find(p=>p.id===inv.payment);
+  const d = new Date(inv.createdAt);
+  const W = 720, padX = 40, scale = 2;
+  const big = document.createElement('canvas');
+  big.width = W*scale; big.height = 1600*scale;
+  const ctx = big.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,W,1600);
+  ctx.fillStyle = '#201E1C';
+
+  let y = 36;
+  if(storeInfo.logo){
+    try{
+      const img = await loadImageEl(storeInfo.logo);
+      const maxW=140, maxH=70;
+      const ratio = Math.min(maxW/img.width, maxH/img.height, 1);
+      const iw = img.width*ratio, ih = img.height*ratio;
+      ctx.drawImage(img, (W-iw)/2, y, iw, ih);
+      y += ih + 12;
+    }catch(e){ /* logo failed to load — skip it, rest of the receipt still renders */ }
+  }
+  ctx.textAlign = 'center';
+  ctx.font = '700 22px Arial, sans-serif';
+  ctx.fillText(storeInfo.name || 'Quincaillerie', W/2, y+20);
+  y += 30;
+  if(storeInfo.phone){
+    ctx.font = '400 13px Arial, sans-serif'; ctx.fillStyle = '#666';
+    ctx.fillText('Tél : '+storeInfo.phone, W/2, y+12);
+    ctx.fillStyle = '#201E1C';
+    y += 24;
+  }
+  ctx.font = '700 13px "JetBrains Mono", monospace';
+  ctx.fillText('Facture '+inv.number, W/2, y+14);
+  y += 30;
+
+  ctx.textAlign = 'left';
+  ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(padX,y); ctx.lineTo(W-padX,y); ctx.stroke();
+  y += 24;
+  ctx.font = '400 13px Arial, sans-serif'; ctx.fillStyle = '#555';
+  ctx.fillText(`${d.toLocaleDateString('fr-FR')} ${d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`, padX, y);
+  y += 20;
+  ctx.fillText(inv.client ? `Client : ${inv.client}` : 'Client comptoir', padX, y);
+  y += 24;
+  ctx.strokeStyle = '#ddd';
+  ctx.beginPath(); ctx.moveTo(padX,y); ctx.lineTo(W-padX,y); ctx.stroke();
+  y += 22;
+
+  inv.items.forEach(it=>{
+    const type = qtyTypeOf(it);
+    ctx.fillStyle = '#201E1C';
+    ctx.font = '700 14px Arial, sans-serif';
+    ctx.textAlign = 'left';
+    const amtTxt = fmt(it.price*it.qty)+' DJF';
+    ctx.font = '700 14px Arial, sans-serif';
+    const amtW = ctx.measureText(amtTxt).width;
+    ctx.fillText(fitText(ctx, it.name, W-padX*2-amtW-16), padX, y);
+    ctx.textAlign = 'right';
+    ctx.fillText(amtTxt, W-padX, y);
+    ctx.textAlign = 'left';
+    y += 18;
+    ctx.font = '400 12px Arial, sans-serif'; ctx.fillStyle = '#777';
+    const typeTxt = type==='bulk' ? 'vrac' : 'pièces';
+    ctx.fillText(`${formatQty(it.qty)} ${it.unit||''} · ${typeTxt} × ${fmt(it.price)} DJF`, padX, y);
+    y += 26;
+  });
+
+  ctx.strokeStyle = '#ddd';
+  ctx.beginPath(); ctx.moveTo(padX,y); ctx.lineTo(W-padX,y); ctx.stroke();
+  y += 28;
+  ctx.fillStyle = '#201E1C';
+  ctx.font = '700 17px Arial, sans-serif';
+  ctx.fillText('TOTAL', padX, y);
+  ctx.fillStyle = '#E8590C';
+  ctx.textAlign = 'right';
+  ctx.fillText(fmt(inv.total)+' DJF', W-padX, y);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#201E1C';
+  y += 30;
+  ctx.font = '400 13px Arial, sans-serif'; ctx.fillStyle = '#555';
+  ctx.fillText('Paiement : '+(pay ? pay.label.replace(/^\S+\s/,'') : inv.payment), padX, y);
+  y += 20;
+  if(inv.note){
+    ctx.fillText(fitText(ctx, 'Note : '+inv.note, W-padX*2), padX, y);
+    y += 20;
+  }
+  y += 20;
+
+  // crop to actual content height
+  const H = Math.min(y, 1600);
+  const out = document.createElement('canvas');
+  out.width = W*scale; out.height = H*scale;
+  const octx = out.getContext('2d');
+  octx.drawImage(big, 0, 0, W*scale, H*scale, 0, 0, W*scale, H*scale);
+  return out;
+}
+$('ivSaveImage').onclick = ()=>{
+  if(!currentViewingInvoice) return;
+  const inv = currentViewingInvoice;
+  renderInvoiceToCanvas(inv).then(canvas=>{
+    canvas.toBlob(async (blob)=>{
+      if(!blob){ toast("Impossible de générer l'image", true); return; }
+      const fileName = `Facture-${inv.number}.png`;
+      const file = (typeof File !== 'undefined') ? new File([blob], fileName, {type:'image/png'}) : null;
+      if(file && navigator.canShare && navigator.canShare({files:[file]})){
+        try{ await navigator.share({files:[file], title:fileName}); return; }
+        catch(e){ /* share sheet cancelled/unavailable — fall back to a direct download below */ }
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = fileName;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url), 4000);
+      toast('Image enregistrée');
+    }, 'image/png');
+  }).catch(e=> toast("Erreur : "+e.message, true));
+};
+
+function openInvoiceView(inv){
+  currentViewingInvoice = inv;
+  const pay = PAYMENT_METHODS.find(p=>p.id===inv.payment);
+  const d = new Date(inv.createdAt);
+  if(storeInfo.logo){ $('ivLogo').src = storeInfo.logo; $('ivLogo').style.display='block'; }
+  else{ $('ivLogo').style.display='none'; }
+  $('ivBrand').textContent = storeInfo.name || 'Quincaillerie';
+  if(storeInfo.phone){
+    $('ivStorePhone').href = `tel:${storeInfo.phone.replace(/[^0-9+]/g,'')}`;
+    $('ivStorePhoneTxt').textContent = storeInfo.phone;
+    $('ivStorePhone').style.display = 'inline-block';
+  } else { $('ivStorePhone').style.display = 'none'; }
+  $('ivNum').textContent = inv.number;
+  $('ivDate').textContent = `${d.toLocaleDateString('fr-FR',{day:'2-digit',month:'short',year:'numeric'})} · ${d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`;
+  const clientEl = $('ivClient');
+  clientEl.innerHTML = '';
+  if(inv.client){
+    clientEl.appendChild(document.createTextNode(`Client : ${inv.client}`));
+    if(inv.phone){
+      const a = document.createElement('a');
+      a.href = `tel:${inv.phone.replace(/[^0-9+]/g,'')}`;
+      a.style.cssText = 'color:var(--orange-2);text-decoration:none;margin-left:8px;';
+      a.textContent = `📞 ${inv.phone}`;
+      clientEl.appendChild(a);
+    }
+  } else {
+    clientEl.textContent = 'Client comptoir';
+  }
+  $('ivRows').innerHTML = inv.items.map(it=>`
+    <div class="inv-view-row">
+      <div class="inv-view-row-name">${escapeHtml(it.name)}<span class="qty-type-badge ${qtyTypeOf(it)}">${qtyTypeLabel(qtyTypeOf(it))}</span><div class="inv-view-row-sub">${formatQty(it.qty)} ${escapeHtml(it.unit||'')} × ${fmt(it.price)} DJF</div></div>
+      <div class="inv-view-row-amt">${fmt(it.price*it.qty)} DJF</div>
+    </div>
+  `).join('');
+  $('ivTotal').textContent = `${fmt(inv.total)} DJF`;
+  $('ivPayment').textContent = pay ? pay.label : inv.payment;
+  $('ivRole').textContent = inv.role==='owner' ? 'Propriétaire' : 'Caissier';
+  if(inv.note){ $('ivNoteWrap').style.display='block'; $('ivNoteWrap').textContent = `Note : ${inv.note}`; }
+  else{ $('ivNoteWrap').style.display='none'; }
+  // Edit trail: once an invoice has been edited, keep the original snapshot
+  // visible (collapsed by default) alongside the current version, so the
+  // owner can always see what changed rather than losing the history.
+  $('ivOriginalWrap').style.display = 'none';
+  if(inv.edited){
+    $('ivEditedBadge').style.display = 'block';
+    const ed = new Date(inv.editedAt);
+    $('ivEditedAt').textContent = `le ${ed.toLocaleDateString('fr-FR',{day:'2-digit',month:'short',year:'numeric'})} à ${ed.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`;
+    $('ivShowOriginalBtn').onclick = ()=>{
+      const showing = $('ivOriginalWrap').style.display !== 'none';
+      $('ivOriginalWrap').style.display = showing ? 'none' : 'block';
+      $('ivShowOriginalBtn').textContent = showing ? "Voir l'original" : "Masquer l'original";
+    };
+    if(inv.originalSnapshot){
+      $('ivOriginalRows').innerHTML = inv.originalSnapshot.items.map(it=>`
+        <div class="inv-view-row">
+          <div class="inv-view-row-name">${escapeHtml(it.name)}<div class="inv-view-row-sub">${formatQty(it.qty)} ${escapeHtml(it.unit||'')} × ${fmt(it.price)} DJF</div></div>
+          <div class="inv-view-row-amt">${fmt(it.price*it.qty)} DJF</div>
+        </div>`).join('');
+      $('ivOriginalTotal').textContent = `Total original : ${fmt(inv.originalSnapshot.total)} DJF`;
+    }
+  } else {
+    $('ivEditedBadge').style.display = 'none';
+  }
+  $('ivEditBtn').style.display = currentRole==='owner' ? 'block' : 'none';
+  $('ivEditBtn').onclick = ()=> openInvoiceEdit(inv);
+  $('invoiceViewOverlay').classList.add('show');
+}
+$('closeInvoiceViewBtn').onclick = ()=> $('invoiceViewOverlay').classList.remove('show');
+$('ivPrint').onclick = ()=> window.print();
+$('ivShareWhatsapp').onclick = ()=>{
+  if(!currentViewingInvoice) return;
+  const txt = encodeURIComponent(buildInvoiceShareText(currentViewingInvoice));
+  const phone = (currentViewingInvoice.phone||'').replace(/[^0-9]/g,'');
+  const base = phone ? `https://wa.me/${phone.startsWith('253')?phone:'253'+phone}` : `https://wa.me/`;
+  window.open(`${base}?text=${txt}`, '_blank');
+};
+$('ivShareEmail').onclick = ()=>{
+  if(!currentViewingInvoice) return;
+  const subject = encodeURIComponent(`Facture ${currentViewingInvoice.number}`);
+  const body = encodeURIComponent(buildInvoiceShareText(currentViewingInvoice));
+  window.location.href = `mailto:?subject=${subject}&body=${body}`;
+};
+
+/* ---------------- INIT ----------------
+   The script tag sits at the end of <body>, so the DOM is already
+   parsed and ready by the time this runs — no need to wait for the
+   'load' event, which only fires once every subresource (including
+   the Google Fonts request) finishes. Waiting on 'load' caused the
+   app to hang on "Chargement…" whenever that font request was slow
+   or blocked (e.g. opening the file locally with no connection). */
+window.addEventListener('error', (e)=>{
+  // Safety net: never leave the spinner stuck if something unexpected throws.
+  const l = document.getElementById('loading');
+  if(l && l.style.display !== 'none'){
+    l.innerHTML = '<div class="loadtxt" style="color:#D64545;max-width:280px;text-align:center;">Erreur au chargement : ' + (e.message||'inconnue') + '</div>';
+  }
+});
+
+buildKeypad();
+updateDots();
+
+let appStarted = false;
+function initApp(){
+  if(appStarted) return; // guard: safe to call from multiple trigger points below
+  appStarted = true;
+  try{
+    $('loading').style.display='none';
+    const savedRole = safeStorage.getItem('sq_role');
+    if(savedRole && PINS[Object.keys(PINS).find(k=>PINS[k]===savedRole)] !== undefined){
+      currentRole = savedRole;
+      enterApp();
+    } else {
+      $('login').style.display='flex';
+    }
+    listenItems();
+  }catch(e){
+    // Last resort: still get the person to the PIN screen even if data loading failed.
+    $('loading').style.display='none';
+    $('login').style.display='flex';
+  }
+}
+
+// Fire on whichever of these happens — covers browsers with unusual timing
+// around local/content:// files, so the spinner can never get stuck.
+initApp();
+document.addEventListener('DOMContentLoaded', initApp);
+window.addEventListener('load', initApp);
+setTimeout(initApp, 1500);
+</script>
+</body>
+</html>
