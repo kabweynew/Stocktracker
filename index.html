@@ -1348,6 +1348,30 @@ $('logoutBtn').onclick = ()=>{
   $('login').style.display='flex';
 };
 
+/* ---------- AUTO-LOCK ----------
+   Whenever the app is hidden (user switches away, locks phone, or closes
+   the app and returns), we immediately lock it so the next person to open
+   the screen must tap their PIN. We also clear the remembered role from
+   storage so the initApp guard on next cold-start shows the PIN screen too.
+   We do NOT lock if the app is not yet running (currentRole is null —
+   nothing to lock). visibilitychange fires on all modern browsers incl.
+   iOS Safari; pagehide is a belt-and-suspenders backup for older engines. */
+function autoLock(){
+  if(!currentRole) return; // already on PIN screen — nothing to do
+  currentRole = null;
+  safeStorage.removeItem('sq_role');
+  pinBuffer = ""; updateDots();
+  // Close any open overlays so the user doesn't see sensitive data
+  // peeking behind the PIN screen when they unlock.
+  document.querySelectorAll('.overlay.show').forEach(o=> o.classList.remove('show'));
+  $('appRoot').style.display = 'none';
+  $('login').style.display = 'flex';
+}
+document.addEventListener('visibilitychange', ()=>{
+  if(document.hidden) autoLock();
+});
+window.addEventListener('pagehide', autoLock);
+
 /* ---------------- DATA ---------------- */
 function refreshUI(){
   items.sort((a,b)=> (a.name||'').localeCompare(b.name||''));
@@ -3164,7 +3188,10 @@ function renderInvLines(){
           </div>
         </div>
         <div class="inv-line-part-bottom">
-          <input type="number" class="inv-line-part-price" inputmode="decimal" step="any" value="${p.price}" data-price="${l.itemId}" data-code="${p.code}">
+          ${currentRole==='owner'
+            ? `<input type="number" class="inv-line-part-price" inputmode="decimal" step="any" value="${p.price}" data-price="${l.itemId}" data-code="${p.code}">`
+            : `<div class="inv-line-part-price" style="background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;color:var(--dust-dim);font-family:'JetBrains Mono',monospace;font-size:13px;">${fmt(p.price)} DJF</div>`
+          }
           <div class="inv-line-part-total">${fmt(p.price*p.qty)} DJF</div>
         </div>
       </div>`).join('');
@@ -3647,7 +3674,7 @@ function openInvoiceView(inv){
   } else {
     $('ivEditedBadge').style.display = 'none';
   }
-  $('ivEditBtn').style.display = currentRole==='owner' ? 'block' : 'none';
+  $('ivEditBtn').style.display = 'block'; // both owner and cashier can edit; price is locked for cashier
   $('ivEditBtn').onclick = ()=> openInvoiceEdit(inv);
   $('invoiceViewOverlay').classList.add('show');
 }
@@ -3691,13 +3718,10 @@ function initApp(){
   appStarted = true;
   try{
     $('loading').style.display='none';
-    const savedRole = safeStorage.getItem('sq_role');
-    if(savedRole && PINS[Object.keys(PINS).find(k=>PINS[k]===savedRole)] !== undefined){
-      currentRole = savedRole;
-      enterApp();
-    } else {
-      $('login').style.display='flex';
-    }
+    // Always start at the PIN screen — auto-login is disabled so the app
+    // locks itself on every cold start, not just when visibilitychange fires.
+    safeStorage.removeItem('sq_role');
+    $('login').style.display='flex';
     listenItems();
   }catch(e){
     // Last resort: still get the person to the PIN screen even if data loading failed.
