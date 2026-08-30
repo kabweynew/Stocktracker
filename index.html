@@ -241,6 +241,31 @@ input,select{font-family:inherit;}
 .key:active{background:var(--orange);border-color:var(--orange);transform:scale(0.94);}
 .key.ghost{background:transparent;border:none;color:var(--dust-dim);}
 
+/* ---------- Sync status bar ---------- */
+#syncBar{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:5px 18px;font-size:11.5px;font-family:'JetBrains Mono',monospace;
+  background:var(--panel);border-bottom:1px solid var(--line);
+  gap:10px;min-height:28px;
+  transition:background .4s;
+}
+#syncBar.online{ background:rgba(63,166,107,0.10); }
+#syncBar.offline{ background:rgba(214,69,69,0.10); }
+#syncBar.syncing{ background:rgba(232,89,12,0.10); }
+.sync-dot{
+  width:8px;height:8px;border-radius:50%;flex:none;
+  background:var(--dust-dim);transition:background .4s;
+}
+#syncBar.online  .sync-dot{ background:var(--green); box-shadow:0 0 6px var(--green); }
+#syncBar.offline .sync-dot{ background:var(--red);   box-shadow:0 0 6px var(--red); }
+#syncBar.syncing .sync-dot{ background:var(--orange); animation:pulse-dot 0.8s ease-in-out infinite; }
+@keyframes pulse-dot{0%,100%{opacity:1}50%{opacity:0.3}}
+.sync-label{ color:var(--dust-dim); letter-spacing:0.5px; font-size:11px; }
+#syncBar.online  .sync-label{ color:var(--green); }
+#syncBar.offline .sync-label{ color:var(--red); }
+#syncBar.syncing .sync-label{ color:var(--orange); }
+#syncClock{ color:var(--dust-dim); letter-spacing:1px; font-size:11px; text-align:right; white-space:nowrap; }
+
 /* ---------- Header ---------- */
 header{
   position:sticky;top:0;z-index:20;
@@ -655,6 +680,14 @@ header{
 
 <!-- ===================== APP ===================== -->
 <div class="app" id="appRoot" style="display:none;">
+  <!-- Live sync status bar -->
+  <div id="syncBar">
+    <div style="display:flex;align-items:center;gap:7px;">
+      <div class="sync-dot"></div>
+      <span class="sync-label" id="syncLabel">Connexion…</span>
+    </div>
+    <span id="syncClock">--:--:--</span>
+  </div>
   <header>
     <div class="hd-row">
       <div>
@@ -4478,6 +4511,7 @@ let suppressNextSettingsSnapshot = false;
 async function pushItemsToCloud(){
   if(!cloudSyncEnabled) return;
   try{
+    if(window.__setSyncStatus) window.__setSyncStatus('syncing','⏳ Envoi…');
     const {db, storeId, doc, writeBatch} = fbc;
     const batch = writeBatch(db);
     const localIds = new Set(items.map(i=>i.id));
@@ -4488,7 +4522,8 @@ async function pushItemsToCloud(){
     knownCloudItemIds.forEach(id=>{ if(!localIds.has(id)) batch.delete(doc(db,'stores',storeId,'items',id)); });
     suppressNextItemsSnapshot = true;
     await batch.commit();
-  }catch(e){ console.warn('Cloud sync (items) push failed — local copy is still saved:', e); }
+    setTimeout(()=>{ if(window.__setSyncStatus) window.__setSyncStatus('online','🟢 En ligne · Synchronisé'); }, 600);
+  }catch(e){ console.warn('Cloud sync (items) push failed — local copy is still saved:', e); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Hors ligne'); }
 }
 async function pushInvoiceToCloud(invoice){
   if(!cloudSyncEnabled) return;
@@ -4527,6 +4562,7 @@ function attachCloudListeners(){
       if(items.length>0) pushItemsToCloud(); // first device to connect this store — seed the cloud
       return;
     }
+    if(window.__setSyncStatus) window.__setSyncStatus('syncing','⏳ Mise à jour…');
     items = snap.docs.map(d=>{
       const remote = {id:d.id, ...d.data()};
       const local = items.find(i=>i.id===d.id);
@@ -4534,7 +4570,11 @@ function attachCloudListeners(){
     });
     saveItemsToStorage(true);
     refreshUI();
-  }, err=> console.warn('Cloud sync (items) listener error:', err));
+    setTimeout(()=>{ if(window.__setSyncStatus) window.__setSyncStatus('online','🟢 En ligne · Synchronisé'); }, 800);
+  }, err=>{
+    console.warn('Cloud sync (items) listener error:', err);
+    if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync');
+  });
 
   onSnapshot(collection(db,'stores',storeId,'invoices'), snap=>{
     if(snap.empty){
@@ -4557,7 +4597,7 @@ function attachCloudListeners(){
       saveInvoices();
       if($('invoiceListOverlay').classList.contains('show')) renderInvoiceList();
     }
-  }, err=> console.warn('Cloud sync (invoices) listener error:', err));
+  }, err=>{ console.warn('Cloud sync (invoices) listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
 
   onSnapshot(doc(db,'stores',storeId,'meta','categories'), snap=>{
     if(suppressNextCategoriesSnapshot){ suppressNextCategoriesSnapshot = false; return; }
@@ -4573,7 +4613,7 @@ function attachCloudListeners(){
       populateCategorySelect();
       refreshUI();
     }
-  }, err=> console.warn('Cloud sync (categories) listener error:', err));
+  }, err=>{ console.warn('Cloud sync (categories) listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
 
   onSnapshot(doc(db,'stores',storeId,'meta','settings'), snap=>{
     if(suppressNextSettingsSnapshot){ suppressNextSettingsSnapshot = false; return; }
@@ -4585,12 +4625,49 @@ function attachCloudListeners(){
     storeInfo = {...storeInfo, name: d.name||'', phone: d.phone||'', appLink: d.appLink||''};
     saveStoreInfo(true);
     if($('storeSettingsOverlay').classList.contains('show')) openStoreSettings();
-  }, err=> console.warn('Cloud sync (store info) listener error:', err));
+  }, err=>{ console.warn('Cloud sync (store info) listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
 }
+
+/* ---- Live clock + sync status indicator ---- */
+(function(){
+  const bar   = document.getElementById('syncBar');
+  const label = document.getElementById('syncLabel');
+  const clock = document.getElementById('syncClock');
+
+  // Live clock — ticks every second
+  function tickClock(){
+    const now = new Date();
+    const h = String(now.getHours()).padStart(2,'0');
+    const m = String(now.getMinutes()).padStart(2,'0');
+    const s = String(now.getSeconds()).padStart(2,'0');
+    if(clock) clock.textContent = h + ':' + m + ':' + s;
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+
+  // Sync status helpers — called from the rest of the sync code
+  function setStatus(state, text){
+    if(!bar) return;
+    bar.className = ''; // clear
+    bar.classList.add(state);
+    if(label) label.textContent = text;
+  }
+
+  // Initial state: waiting for Firebase
+  setStatus('', 'Connexion…');
+
+  // Watch online/offline network events
+  window.addEventListener('online',  ()=>{ if(!cloudSyncEnabled) setStatus('offline','Hors ligne'); });
+  window.addEventListener('offline', ()=>{ setStatus('offline','Hors ligne'); });
+
+  // Expose so initCloudSync and attachCloudListeners can call it
+  window.__setSyncStatus = setStatus;
+})();
 
 function initCloudSync(fb){
   fbc = fb;
   cloudSyncEnabled = true;
+  if(window.__setSyncStatus) window.__setSyncStatus('online', navigator.onLine ? '🟢 En ligne · Synchronisé' : '🔴 Hors ligne');
   attachCloudListeners();
 }
 if(window.__sqFirebaseReady && window.__sqFirebase){
