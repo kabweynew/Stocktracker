@@ -132,7 +132,9 @@ try{
   // which silently fails Chrome's installability check with no error
   // anywhere. Using location.href/origin here fixes that.
   var startUrl = location.href.split('#')[0].split('?')[0];
-  var scopeUrl = new URL('.', location.href).toString();
+  var scopeUrl;
+  try{ scopeUrl = new URL('.', location.href).toString(); }
+  catch(e){ scopeUrl = startUrl; } // content:// or file:// URLs can't be used as a base URL
 
   var manifest = {
     name: "Stock Quincaillerie",
@@ -4648,8 +4650,7 @@ function attachCloudListeners(){
   // Sync status helpers — called from the rest of the sync code
   function setStatus(state, text){
     if(!bar) return;
-    bar.className = ''; // clear
-    bar.classList.add(state);
+    bar.className = state || ''; // set directly — avoids classList.add('') which throws DOMTokenList error
     if(label) label.textContent = text;
   }
 
