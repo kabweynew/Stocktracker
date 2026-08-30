@@ -11,6 +11,92 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Stock">
 <meta name="theme-color" content="#E8590C">
+<script type="module">
+/* ---------------------------------------------------------------
+   Cloud sync (Firestore) — optional and additive. This app works
+   fully offline exactly as it always did; if this script manages to
+   load and sign in, it hands a small interface to the classic script
+   below (via window.__sqFirebase + a 'sq-firebase-ready' event),
+   which then mirrors items/invoices/categories/store settings to
+   Firestore in the background so several devices for the same shop
+   stay in sync live. If this fails for any reason (offline, blocked,
+   quota, etc.) the app just keeps working from local storage as
+   before — nothing here is required for the app to run.
+
+   Security note: the apiKey below is a public client identifier, not
+   a secret — that's normal and expected for Firebase web apps (see
+   https://firebase.google.com/docs/projects/api-keys). It does not by
+   itself grant access to any data. Real protection comes from the
+   Firestore security rules configured in the Firebase console for
+   this project, which MUST require a signed-in user for every read
+   and write. Paste this into Firestore → Rules there:
+
+     rules_version = '2';
+     service cloud.firestore {
+       match /databases/{database}/documents {
+         match /stores/{storeId}/{document=**} {
+           allow read, write: if request.auth != null;
+         }
+       }
+     }
+
+   This app signs in anonymously (no password to leak, no personal
+   info sent to Firebase) purely so the rule above has something to
+   check — without it, Firestore's default rules deny everything, or
+   the alternative (allow read,write: if true) would let anyone on
+   the internet who guesses/finds the storeId read or erase the shop's
+   data. Anonymous auth + this rule is the same pattern already used
+   in the other apps in this family.
+--------------------------------------------------------------- */
+// Which shop this device belongs to. Generated once per device on first
+// run (works even fully offline, since it's just a local ID — the
+// Firebase connection below is what actually uses it once available).
+// A second device joins the SAME shop by copying this ID from
+// ⚙️ Paramètres boutique into its own settings.
+const STORE_ID_KEY = 'sq_store_id_v1';
+let storeId = localStorage.getItem(STORE_ID_KEY);
+if(!storeId){
+  storeId = 'store_' + Math.random().toString(36).slice(2,10) + Date.now().toString(36);
+  try{ localStorage.setItem(STORE_ID_KEY, storeId); }catch(e){}
+}
+window.__sqStoreId = storeId;
+
+try{
+  const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js");
+  const {
+    initializeFirestore, doc, setDoc, deleteDoc, onSnapshot, collection, writeBatch
+  } = await import("https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js");
+  const { getAuth, signInAnonymously, onAuthStateChanged } = await import("https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js");
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyAR6kmAvp2xUcHDS2wvgr96npkWZt8Ltwc",
+    authDomain: "mouna-16be7.firebaseapp.com",
+    projectId: "mouna-16be7",
+    storageBucket: "mouna-16be7.firebasestorage.app",
+    messagingSenderId: "585048583992",
+    appId: "1:585048583992:web:e52fc35632bda5a3de1bcd"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  // ignoreUndefinedProperties: item/invoice objects in this app sometimes
+  // have optional fields left as undefined — Firestore would otherwise
+  // reject the whole write for that.
+  const db = initializeFirestore(app, { ignoreUndefinedProperties: true });
+  const auth = getAuth(app);
+
+  onAuthStateChanged(auth, (user)=>{
+    if(!user) return;
+    window.__sqFirebase = { db, auth, storeId, uid: user.uid, doc, setDoc, deleteDoc, onSnapshot, collection, writeBatch };
+    window.__sqFirebaseReady = true;
+    window.dispatchEvent(new CustomEvent('sq-firebase-ready', { detail: window.__sqFirebase }));
+  });
+  signInAnonymously(auth).catch(err=>{
+    console.warn('Firebase sign-in failed — app stays fully usable offline:', err);
+  });
+}catch(err){
+  console.warn('Firebase unavailable — app stays fully usable offline:', err);
+}
+</script>
 <script>
 /* ---------------------------------------------------------------
    Self-contained PWA bootstrap.
@@ -294,14 +380,58 @@ header{
 }
 .item-name{font-weight:700;font-size:15px;line-height:1.3;}
 .item-cat{font-size:11px;color:var(--dust-dim);text-transform:uppercase;letter-spacing:0.5px;margin-top:2px;}
-.item-price{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:15px;color:var(--orange-2);white-space:nowrap;}
+.item-price{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:14px;line-height:1.2;color:var(--orange-2);white-space:nowrap;text-align:right;}
+.item-price-main{display:flex;align-items:baseline;justify-content:flex-end;gap:5px;}
+.item-price .unit{font-size:10px;color:var(--dust-dim);font-weight:500;}
+.item-price-alts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;margin-top:4px;}
+.item-price-alt{
+  font-size:10px;font-weight:600;color:var(--dust-dim);background:var(--panel-2);
+  border:1px solid var(--line);border-radius:6px;padding:2px 6px;white-space:nowrap;
+}
 .item-edit-btn{
   width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--panel-2);
   color:var(--dust);font-size:14px;display:flex;align-items:center;justify-content:center;flex:none;margin-left:8px;
 }
 .item-edit-btn:active{background:var(--orange);color:#fff;border-color:var(--orange);}
-.item-top-right{display:flex;align-items:center;}
-.item-price .unit{font-size:10px;color:var(--dust-dim);font-weight:500;display:block;text-align:right;margin-top:1px;}
+.item-top-right{display:flex;align-items:flex-start;}
+
+/* ---------- Category manager ---------- */
+.cat-mgr-row{display:flex;align-items:center;gap:10px;padding:11px 4px;border-bottom:1px solid var(--line);cursor:pointer;}
+.cat-mgr-row:last-child{border-bottom:none;}
+.cat-mgr-icon{width:36px;height:36px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:17px;flex:none;}
+.cat-mgr-name{flex:1;font-weight:700;font-size:14.5px;min-width:0;}
+.cat-mgr-count{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--dust-dim);margin-right:2px;white-space:nowrap;}
+.cat-mgr-chevron{color:var(--dust-dim);font-size:12px;transition:.15s;flex:none;}
+.cat-mgr-chevron.open{transform:rotate(90deg);}
+.icon-btn{
+  width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--panel-2);
+  color:var(--dust);font-size:13px;display:flex;align-items:center;justify-content:center;flex:none;
+}
+.icon-btn:active{background:var(--orange);color:#fff;border-color:var(--orange);}
+.cat-mgr-subs{display:none;padding:2px 0 6px 46px;}
+.cat-mgr-subs.open{display:block;}
+.cat-mgr-sub-row{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid var(--line);}
+.cat-mgr-sub-row:last-child{border-bottom:none;}
+.cat-mgr-sub-name{flex:1;font-size:13.5px;min-width:0;}
+.cat-mgr-add-sub{padding:9px 4px;color:var(--orange-2);font-weight:700;font-size:13px;cursor:pointer;}
+.color-swatch{width:30px;height:30px;border-radius:50%;border:2px solid transparent;cursor:pointer;flex:none;padding:0;}
+.color-swatch.active{border-color:var(--dust);}
+.cat-mgr-empty{text-align:center;padding:30px 20px;color:var(--dust-dim);font-size:13px;}
+.cat-mgr-block-note{font-size:12px;color:var(--yellow);margin-top:-6px;margin-bottom:14px;line-height:1.5;}
+
+/* ---------- Invoice: live remaining stock + split payment ---------- */
+.inv-line-remaining{font-size:11.5px;color:var(--orange-2);font-weight:700;margin:0 0 8px;}
+.pay-split-toggle{margin-top:8px;font-size:12.5px;color:var(--orange-2);font-weight:700;cursor:pointer;text-align:center;}
+.split-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);}
+.split-row:last-of-type{border-bottom:none;}
+.split-label{font-size:13px;color:var(--dust);font-weight:600;}
+.split-input{width:120px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--dust);font-family:'JetBrains Mono',monospace;font-size:14px;text-align:right;}
+.split-summary{margin-top:10px;font-size:12.5px;font-weight:700;padding:9px 10px;border-radius:8px;background:var(--panel-2);text-align:center;}
+.split-summary.balanced{color:var(--green);}
+.split-summary.credit{color:var(--yellow);}
+.split-summary.over{color:var(--red);}
+.share-opt-btn{margin-top:10px;text-align:left;}
+.share-opt-btn:disabled{opacity:0.4;}
 
 /* category badge colors — each category gets its own identity */
 .cat-ciment{background:#4A4640;color:#D8D2C4;}
@@ -538,11 +668,12 @@ header{
         <div class="hd-app-actions">
           <button type="button" class="logout-btn" id="installAppBtn" title="Installer l'application">📲 Installer</button>
           <button type="button" class="logout-btn" id="shareAppBtn" title="Partager l'application">📤 Partager</button>
+          <button type="button" class="logout-btn" id="shareLinkBtn" title="Partager le lien de l'application">🔗 Lien</button>
         </div>
       </div>
       <div style="text-align:right;">
         <div class="hd-role" id="roleBadge">Propriétaire</div>
-        <div class="hd-links"><button class="logout-btn" id="storeSettingsBtn" style="display:none;" title="Paramètres boutique">⚙️</button><button class="logout-btn" id="importExcelBtn">Importer Excel</button><input type="file" id="fImportExcel" accept=".xlsx,.xls,.csv" style="display:none;"><button class="logout-btn" id="exportExcelBtn">Exporter Excel</button><button class="logout-btn" id="templateItemsBtn">Modèle articles</button><button class="logout-btn" id="importItemsBtn">Importer articles</button><input type="file" id="fImportItems" accept=".xlsx,.xls,.csv" style="display:none;"><button class="logout-btn" id="importPhotosBtn">Importer photos</button><input type="file" id="fImportPhotos" accept="image/*" multiple style="display:none;"><button class="logout-btn" id="invoiceListBtn">Factures</button><button class="logout-btn" id="recapBtn">Récap stock</button><button class="logout-btn" id="historyBtn">Historique</button><button class="logout-btn" id="logoutBtn">Déconnexion</button></div>
+        <div class="hd-links"><button class="logout-btn" id="storeSettingsBtn" style="display:none;" title="Paramètres boutique">⚙️</button><button class="logout-btn" id="categoriesBtn" style="display:none;" title="Gérer les catégories">🏷️ Catégories</button><button class="logout-btn" id="importExcelBtn">Importer Excel</button><input type="file" id="fImportExcel" accept=".xlsx,.xls,.csv" style="display:none;"><button class="logout-btn" id="exportExcelBtn">Exporter Excel</button><button class="logout-btn" id="templateItemsBtn">Modèle articles</button><button class="logout-btn" id="importItemsBtn">Importer articles</button><input type="file" id="fImportItems" accept=".xlsx,.xls,.csv" style="display:none;"><button class="logout-btn" id="importPhotosBtn">Importer photos</button><input type="file" id="fImportPhotos" accept="image/*" multiple style="display:none;"><button class="logout-btn" id="invoiceListBtn">Factures</button><button class="logout-btn" id="recapBtn">Récap stock</button><button class="logout-btn" id="historyBtn">Historique</button><button class="logout-btn" id="logoutBtn">Déconnexion</button></div>
       </div>
     </div>
     <div class="stats-row">
@@ -918,8 +1049,99 @@ header{
       <label>Téléphone</label>
       <input type="tel" id="storePhone" placeholder="77 XX XX XX">
     </div>
+    <div class="field">
+      <label>Lien de l'application <span style="font-weight:400;color:var(--dust-dim);">(optionnel — utilisé par "Partager l'application")</span></label>
+      <input type="url" id="storeAppLink" placeholder="https://…">
+    </div>
+    <div class="field">
+      <label>Synchronisation cloud <span style="font-weight:400;color:var(--dust-dim);">(identifiant de la boutique)</span></label>
+      <div class="hint" id="cloudSyncStatus" style="margin:0 0 6px;">Vérification…</div>
+      <div style="display:flex;gap:8px;">
+        <input type="text" id="storeIdInput" readonly style="flex:1;font-family:'JetBrains Mono',monospace;font-size:12px;">
+        <button type="button" class="btn btn-secondary" id="copyStoreIdBtn" style="width:auto;padding:0 14px;">Copier</button>
+      </div>
+      <div class="hint" style="margin-top:6px;">Pour relier un 2ᵉ téléphone à cette même boutique : ouvrez cet écran sur l'autre appareil et collez cet identifiant ci-dessous, puis "Rejoindre".</div>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <input type="text" id="joinStoreIdInput" placeholder="Coller un identifiant de boutique…" style="flex:1;font-family:'JetBrains Mono',monospace;font-size:12px;">
+        <button type="button" class="btn btn-secondary" id="joinStoreIdBtn" style="width:auto;padding:0 14px;">Rejoindre</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Code caissier <span style="font-weight:400;color:var(--dust-dim);">(4 chiffres — donné au caissier pour se connecter)</span></label>
+      <input type="text" id="cashierPinInput" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="Ex : 5678">
+    </div>
     <button class="btn btn-primary" id="saveStoreSettingsBtn">Enregistrer</button>
     <button class="btn btn-secondary" id="closeStoreSettingsBtn" style="margin-top:8px;">Fermer</button>
+  </div>
+</div>
+
+<!-- ===================== CATEGORY MANAGER (owner) ===================== -->
+<div class="overlay" id="categoryManagerOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title">Catégories</h2>
+    <div class="hint" style="margin-top:-8px;">Touchez une catégorie pour voir ses sous-catégories. ✏️ pour renommer, 🗑️ pour supprimer.</div>
+    <div id="categoryManagerList"></div>
+    <button class="btn btn-primary" id="addCategoryBtn" style="margin-top:14px;">+ Nouvelle catégorie</button>
+    <button class="btn btn-secondary" id="closeCategoryManagerBtn" style="margin-top:8px;">Fermer</button>
+  </div>
+</div>
+
+<!-- ===================== CATEGORY EDIT (owner) ===================== -->
+<div class="overlay" id="categoryEditOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title" id="categoryEditTitle">Nouvelle catégorie</h2>
+    <div class="field">
+      <label>Nom</label>
+      <input type="text" id="fCatName" placeholder="Ex : Sanitaire">
+    </div>
+    <div class="field">
+      <label>Icône (emoji)</label>
+      <input type="text" id="fCatIcon" placeholder="Ex : 🚿" maxlength="4">
+    </div>
+    <div class="field">
+      <label>Couleur</label>
+      <div id="catColorSwatches" class="unit-pick-row"></div>
+    </div>
+    <div id="catDeleteBlockNote" class="cat-mgr-block-note" style="display:none;"></div>
+    <button class="btn btn-primary" id="saveCategoryBtn">Enregistrer</button>
+    <button class="btn btn-danger" id="deleteCategoryBtn" style="display:none;margin-top:8px;">🗑️ Supprimer cette catégorie</button>
+    <button class="btn btn-secondary" id="cancelCategoryEditBtn" style="margin-top:8px;">Annuler</button>
+  </div>
+</div>
+
+<!-- ===================== SUBCATEGORY EDIT (owner) ===================== -->
+<div class="overlay" id="subcategoryEditOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title" id="subcategoryEditTitle">Nouvelle sous-catégorie</h2>
+    <div class="field">
+      <label>Nom</label>
+      <input type="text" id="fSubcatName" placeholder="Ex : Chauffe-eau">
+    </div>
+    <div class="field">
+      <label>Icône (emoji)</label>
+      <input type="text" id="fSubcatIcon" placeholder="Ex : 🔥" maxlength="4">
+    </div>
+    <div id="subcatDeleteBlockNote" class="cat-mgr-block-note" style="display:none;"></div>
+    <button class="btn btn-primary" id="saveSubcategoryBtn">Enregistrer</button>
+    <button class="btn btn-danger" id="deleteSubcategoryBtn" style="display:none;margin-top:8px;">🗑️ Supprimer cette sous-catégorie</button>
+    <button class="btn btn-secondary" id="cancelSubcategoryEditBtn" style="margin-top:8px;">Annuler</button>
+  </div>
+</div>
+
+<!-- ===================== SHARE APP ===================== -->
+<div class="overlay" id="shareAppOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title">Partager l'application</h2>
+    <div class="hint" id="shareAppHint" style="margin-top:-8px;">Envoyer le lien de l'application.</div>
+    <button type="button" class="btn btn-secondary share-opt-btn" id="shareViaSystemBtn" style="display:none;">📤 Partager…</button>
+    <button type="button" class="btn btn-secondary share-opt-btn" id="shareViaWhatsappBtn">💬 WhatsApp</button>
+    <button type="button" class="btn btn-secondary share-opt-btn" id="shareViaEmailBtn">✉️ Email</button>
+    <button type="button" class="btn btn-secondary share-opt-btn" id="shareViaCopyBtn">🔗 Copier le lien</button>
+    <button type="button" class="btn btn-secondary" id="closeShareAppBtn" style="margin-top:8px;">Fermer</button>
   </div>
 </div>
 
@@ -930,11 +1152,11 @@ header{
     <h2 class="sheet-title" id="invoiceSheetTitle">Nouvelle facture</h2>
     <div class="field-row">
       <div class="field">
-        <label>Client <span style="font-weight:400;color:var(--dust-dim);">(optionnel)</span></label>
+        <label>Client</label>
         <input type="text" id="invClientName" placeholder="Nom du client">
       </div>
       <div class="field">
-        <label>Téléphone <span style="font-weight:400;color:var(--dust-dim);">(optionnel)</span></label>
+        <label>Téléphone</label>
         <input type="tel" id="invClientPhone" placeholder="77 XX XX XX">
       </div>
     </div>
@@ -953,6 +1175,14 @@ header{
     <div class="field">
       <label>Mode de paiement</label>
       <div class="pay-chips" id="invPayChips"></div>
+      <div class="pay-split-toggle" id="paySplitToggle">🔀 Paiement partagé (plusieurs méthodes)</div>
+      <div id="invSplitWrap" style="display:none;">
+        <div class="split-row"><span class="split-label">💵 Espèces</span><input type="number" inputmode="decimal" step="any" class="split-input" id="splitCash" placeholder="0"></div>
+        <div class="split-row"><span class="split-label">📱 Waafi</span><input type="number" inputmode="decimal" step="any" class="split-input" id="splitWaafi" placeholder="0"></div>
+        <div class="split-row"><span class="split-label">📱 D-Money</span><input type="number" inputmode="decimal" step="any" class="split-input" id="splitDmoney" placeholder="0"></div>
+        <div class="split-row"><span class="split-label">💳 Carte</span><input type="number" inputmode="decimal" step="any" class="split-input" id="splitCard" placeholder="0"></div>
+        <div class="split-summary" id="splitSummary"></div>
+      </div>
     </div>
     <div class="field">
       <label>Note <span style="font-weight:400;color:var(--dust-dim);">(optionnel)</span></label>
@@ -1055,12 +1285,13 @@ function loadItemsFromStorage(){
     return raw ? JSON.parse(raw) : [];
   }catch(e){ return []; }
 }
-function saveItemsToStorage(){
+function saveItemsToStorage(skipCloudPush){
   try{
     safeStorage.setItem(STORAGE_KEY, JSON.stringify(items));
   }catch(e){
     toast("Stockage plein — essayez une photo plus légère ou supprimez d'anciennes photos", true);
   }
+  if(!skipCloudPush) pushItemsToCloud();
 }
 
 /* ---- Movement stockHistory: every supply (réassort) and depletion (vente) ---- */
@@ -1123,25 +1354,51 @@ function nextInvoiceNumber(){
    client can tap-to-call the shop straight from the invoice or from a
    WhatsApp/email copy of it. Owner-only to edit. ---- */
 const STORE_INFO_KEY = 'sq_store_info_v1';
-let storeInfo = { name:'', phone:'', logo:null };
+let storeInfo = { name:'', phone:'', logo:null, appLink:'' };
 function loadStoreInfo(){
   try{
     const raw = safeStorage.getItem(STORE_INFO_KEY);
-    storeInfo = raw ? JSON.parse(raw) : { name:'', phone:'', logo:null };
-  }catch(e){ storeInfo = { name:'', phone:'', logo:null }; }
+    storeInfo = raw ? JSON.parse(raw) : { name:'', phone:'', logo:null, appLink:'' };
+  }catch(e){ storeInfo = { name:'', phone:'', logo:null, appLink:'' }; }
 }
-function saveStoreInfo(){
+function saveStoreInfo(skipCloudPush){
   try{ safeStorage.setItem(STORE_INFO_KEY, JSON.stringify(storeInfo)); }
   catch(e){ toast("Stockage plein — impossible d'enregistrer le logo", true); }
+  if(!skipCloudPush) pushStoreInfoToCloud();
 }
 
-/* PIN codes — change these before deploying.
+/* PIN codes — defaults below are only used the first time the app runs;
+   the owner can change the cashier's PIN from Ma boutique ⚙️ afterwards,
+   which is saved to this device's storage and overrides the default.
    Owner (Propriétaire): full access, set prices, edit/delete, see totals.
    Cashier (Caissier): can sell (reduce stock) and restock, cannot edit price/delete. */
-const PINS = {
+const DEFAULT_PINS = {
   "1234": "owner",
   "5678": "cashier"
 };
+function loadPins(){
+  try{
+    const saved = safeStorage.getItem('sq_pins');
+    if(saved){
+      const parsed = JSON.parse(saved);
+      if(parsed && parsed.owner && parsed.cashier){
+        return { [parsed.owner]: 'owner', [parsed.cashier]: 'cashier' };
+      }
+    }
+  }catch(e){}
+  return {...DEFAULT_PINS};
+}
+function savePins(ownerPin, cashierPin){
+  PINS = { [ownerPin]: 'owner', [cashierPin]: 'cashier' };
+  try{ safeStorage.setItem('sq_pins', JSON.stringify({owner:ownerPin, cashier:cashierPin})); }catch(e){}
+}
+function currentCashierPin(){
+  return Object.keys(PINS).find(k=>PINS[k]==='cashier') || '';
+}
+function currentOwnerPin(){
+  return Object.keys(PINS).find(k=>PINS[k]==='owner') || '';
+}
+let PINS = loadPins();
 
 let currentRole = null;
 let items = [];
@@ -1321,6 +1578,7 @@ function enterApp(){
     $('fabAdd').style.display='flex';
     $('statValueWrap').style.display='block';
     $('storeSettingsBtn').style.display='inline';
+    $('categoriesBtn').style.display='inline';
     $('importExcelBtn').style.display='inline';
     $('exportExcelBtn').style.display='inline';
     $('templateItemsBtn').style.display='inline';
@@ -1332,6 +1590,7 @@ function enterApp(){
     $('fabAdd').style.display='none';
     $('statValueWrap').style.display='none';
     $('storeSettingsBtn').style.display='none';
+    $('categoriesBtn').style.display='none';
     $('importExcelBtn').style.display='none';
     $('exportExcelBtn').style.display='none';
     $('templateItemsBtn').style.display='none';
@@ -1347,30 +1606,6 @@ $('logoutBtn').onclick = ()=>{
   $('appRoot').style.display='none';
   $('login').style.display='flex';
 };
-
-/* ---------- AUTO-LOCK ----------
-   Whenever the app is hidden (user switches away, locks phone, or closes
-   the app and returns), we immediately lock it so the next person to open
-   the screen must tap their PIN. We also clear the remembered role from
-   storage so the initApp guard on next cold-start shows the PIN screen too.
-   We do NOT lock if the app is not yet running (currentRole is null —
-   nothing to lock). visibilitychange fires on all modern browsers incl.
-   iOS Safari; pagehide is a belt-and-suspenders backup for older engines. */
-function autoLock(){
-  if(!currentRole) return; // already on PIN screen — nothing to do
-  currentRole = null;
-  safeStorage.removeItem('sq_role');
-  pinBuffer = ""; updateDots();
-  // Close any open overlays so the user doesn't see sensitive data
-  // peeking behind the PIN screen when they unlock.
-  document.querySelectorAll('.overlay.show').forEach(o=> o.classList.remove('show'));
-  $('appRoot').style.display = 'none';
-  $('login').style.display = 'flex';
-}
-document.addEventListener('visibilitychange', ()=>{
-  if(document.hidden) autoLock();
-});
-window.addEventListener('pagehide', autoLock);
 
 /* ---------------- DATA ---------------- */
 function refreshUI(){
@@ -1390,28 +1625,14 @@ function genId(){
   return 'it_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2,8);
 }
 
-const CATS = ["Ciment","Fer & Acier","Peinture","Plomberie","Électricité","Éclairage","Toiture","Outillage","Bois","Quincaillerie générale","Autre"];
-
-const CAT_META = {
-  "Ciment": {icon:"🧱", cls:"cat-ciment"},
-  "Fer & Acier": {icon:"🔩", cls:"cat-fer"},
-  "Peinture": {icon:"🎨", cls:"cat-peinture"},
-  "Plomberie": {icon:"🚰", cls:"cat-plomberie"},
-  "Électricité": {icon:"⚡", cls:"cat-electricite"},
-  "Éclairage": {icon:"💡", cls:"cat-eclairage"},
-  "Toiture": {icon:"🏠", cls:"cat-toiture"},
-  "Outillage": {icon:"🔧", cls:"cat-outillage"},
-  "Bois": {icon:"🪵", cls:"cat-bois"},
-  "Quincaillerie générale": {icon:"🧰", cls:"cat-quincaillerie"},
-  "Autre": {icon:"📦", cls:"cat-autre"}
-};
-function catMeta(cat){ return CAT_META[cat] || CAT_META["Autre"]; }
-
-/* ---- Subcategories: per-category options with their own icon, e.g.
-   Plomberie -> pipe/fitting shapes, Fer & Acier -> bar shapes + diameter,
-   Électricité -> switches, sockets, bulbs, etc. ---- */
-const SUBCATS = {
-  "Ciment": [
+/* ---- Categories & subcategories: this used to be a hardcoded list.
+   It's now an editable, persisted structure (see "Gérer les catégories"),
+   seeded from the original built-in catalog on first run. CATS/CAT_META/
+   SUBCATS below stay as the read model the rest of the app already uses
+   (catMeta, subcatList, subcatMeta, etc.) — they're just rebuilt from
+   `categories` instead of being fixed constants. ---- */
+const DEFAULT_CATEGORIES = [
+  {name:"Ciment", icon:"🧱", bg:"#4A4640", fg:"#D8D2C4", subcats:[
     {name:"Ciment CPA 42.5", icon:"🧱"},
     {name:"Ciment CPJ 32.5", icon:"🧱"},
     {name:"Chaux", icon:"⚪"},
@@ -1420,16 +1641,16 @@ const SUBCATS = {
     {name:"Colle carrelage", icon:"🧩"},
     {name:"Sable", icon:"🏖️"},
     {name:"Gravier", icon:"🪨"}
-  ],
-  "Fer & Acier": [
+  ]},
+  {name:"Fer & Acier", icon:"🔩", bg:"#3A4A55", fg:"#BFD6E3", subcats:[
     {name:"Fer rond", icon:"⚫"},
     {name:"Fer carré", icon:"⬛"},
     {name:"Fer plat", icon:"▬"},
     {name:"Cornière (L)", icon:"L"},
     {name:"Tube carré", icon:"⬜"},
     {name:"Treillis soudé", icon:"#️⃣"}
-  ],
-  "Peinture": [
+  ]},
+  {name:"Peinture", icon:"🎨", bg:"#5C3350", fg:"#F0C6E0", subcats:[
     {name:"Peinture à l'eau (vinylique)", icon:"💧"},
     {name:"Peinture à l'huile (glycéro)", icon:"🛢️"},
     {name:"Peinture anti-rouille", icon:"🛡️"},
@@ -1438,8 +1659,8 @@ const SUBCATS = {
     {name:"Diluant / White spirit", icon:"🧪"},
     {name:"Pinceau", icon:"🖌️"},
     {name:"Rouleau", icon:"〰️"}
-  ],
-  "Plomberie": [
+  ]},
+  {name:"Plomberie", icon:"🚰", bg:"#1F4E52", fg:"#A9E0DE", subcats:[
     {name:"Tuyau droit", icon:"➖"},
     {name:"Coude 90° (L)", icon:"L"},
     {name:"Té (T)", icon:"T"},
@@ -1449,8 +1670,8 @@ const SUBCATS = {
     {name:"Siphon", icon:"🌀"},
     {name:"Bouchon", icon:"🧢"},
     {name:"Collier de fixation", icon:"📎"}
-  ],
-  "Électricité": [
+  ]},
+  {name:"Électricité", icon:"⚡", bg:"#5C4A0E", fg:"#F2D370", subcats:[
     {name:"Interrupteur", icon:"🔘"},
     {name:"Prise", icon:"🔌"},
     {name:"Ampoule / Lampe", icon:"💡"},
@@ -1459,8 +1680,8 @@ const SUBCATS = {
     {name:"Câble / Fil", icon:"🧵"},
     {name:"Douille", icon:"🔅"},
     {name:"Multiprise", icon:"🔀"}
-  ],
-  "Éclairage": [
+  ]},
+  {name:"Éclairage", icon:"💡", bg:"#5C4712", fg:"#FFD866", subcats:[
     {name:"Ampoule LED", icon:"💡"},
     {name:"Ampoule halogène", icon:"🔆"},
     {name:"Néon / Tube fluorescent", icon:"▭"},
@@ -1468,8 +1689,8 @@ const SUBCATS = {
     {name:"Lustre / Suspension", icon:"🌟"},
     {name:"Projecteur extérieur", icon:"🔦"},
     {name:"Douille / Support", icon:"🔅"}
-  ],
-  "Toiture": [
+  ]},
+  {name:"Toiture", icon:"🏠", bg:"#5C3620", fg:"#F2B98A", subcats:[
     {name:"Tôle ondulée", icon:"〰️"},
     {name:"Bac acier", icon:"🟫"},
     {name:"Tuile", icon:"🟧"},
@@ -1477,8 +1698,8 @@ const SUBCATS = {
     {name:"Gouttière", icon:"🌊"},
     {name:"Isolant toiture", icon:"🛡️"},
     {name:"Vis / clou de toiture", icon:"📌"}
-  ],
-  "Outillage": [
+  ]},
+  {name:"Outillage", icon:"🔧", bg:"#4A3420", fg:"#E3B98B", subcats:[
     {name:"Marteau", icon:"🔨"},
     {name:"Tournevis", icon:"🪛"},
     {name:"Perceuse / Visseuse", icon:"🛠️"},
@@ -1487,16 +1708,16 @@ const SUBCATS = {
     {name:"Clé (molette / plate)", icon:"🔧"},
     {name:"Niveau à bulle", icon:"📐"},
     {name:"Mètre ruban", icon:"📏"}
-  ],
-  "Bois": [
+  ]},
+  {name:"Bois", icon:"🪵", bg:"#463421", fg:"#D9B48A", subcats:[
     {name:"Planche", icon:"🪵"},
     {name:"Contreplaqué", icon:"🟫"},
     {name:"Poutre / Chevron", icon:"▬"},
     {name:"Panneau MDF / OSB", icon:"⬛"},
     {name:"Latte", icon:"▌"},
     {name:"Bois de coffrage", icon:"🟤"}
-  ],
-  "Quincaillerie générale": [
+  ]},
+  {name:"Quincaillerie générale", icon:"🧰", bg:"#39424A", fg:"#B9C7D1", subcats:[
     {name:"Clou standard", icon:"📌"},
     {name:"Clou tête plate", icon:"📍"},
     {name:"Clou galvanisé", icon:"🧷"},
@@ -1506,8 +1727,63 @@ const SUBCATS = {
     {name:"Chevilles", icon:"🔘"},
     {name:"Rondelles", icon:"⭕"},
     {name:"Agrafes", icon:"📎"}
-  ]
-};
+  ]},
+  {name:"Autre", icon:"📦", bg:"#3A3733", fg:"#B7B0A5", subcats:[]}
+];
+/* Color palette cycled through for new categories the person creates —
+   distinct from the built-in ones above, same warm/industrial family. */
+const NEW_CATEGORY_PALETTE = [
+  {bg:"#3D4A2E", fg:"#C9E0A8"}, {bg:"#4A2E3A", fg:"#E8B8CE"},
+  {bg:"#2E4A47", fg:"#A8DAD2"}, {bg:"#4A3E2E", fg:"#E0C49A"},
+  {bg:"#3A2E4A", fg:"#C7B3E8"}, {bg:"#4A2E2E", fg:"#E8B0B0"},
+  {bg:"#2E3A4A", fg:"#AECBE8"}, {bg:"#454A2E", fg:"#DDE3A0"}
+];
+
+const CATS_STORAGE_KEY = 'sq_categories_v1';
+let categories = [];
+function loadCategories(){
+  try{
+    const raw = safeStorage.getItem(CATS_STORAGE_KEY);
+    if(raw){
+      const parsed = JSON.parse(raw);
+      if(Array.isArray(parsed) && parsed.length) return parsed;
+    }
+  }catch(e){}
+  return JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+}
+function saveCategories(skipCloudPush){
+  try{ safeStorage.setItem(CATS_STORAGE_KEY, JSON.stringify(categories)); }
+  catch(e){ toast("Stockage plein — impossible d'enregistrer les catégories", true); }
+  if(!skipCloudPush) pushCategoriesToCloud();
+}
+function nextCategoryColor(){
+  return NEW_CATEGORY_PALETTE[categories.length % NEW_CATEGORY_PALETTE.length];
+}
+
+// CATS / CAT_META / SUBCATS are the read-only view the rest of the app
+// already uses everywhere — rebuilt from `categories` after any edit.
+let CATS = [];
+const CAT_META = {};
+const SUBCATS = {};
+function rebuildCategoryGlobals(){
+  CATS = categories.map(c=>c.name);
+  Object.keys(CAT_META).forEach(k=>delete CAT_META[k]);
+  Object.keys(SUBCATS).forEach(k=>delete SUBCATS[k]);
+  categories.forEach(c=>{
+    CAT_META[c.name] = {icon:c.icon, bg:c.bg, fg:c.fg};
+    if(c.subcats && c.subcats.length) SUBCATS[c.name] = c.subcats;
+  });
+}
+function catMeta(cat){ return CAT_META[cat] || CAT_META["Autre"] || {icon:"📦", bg:"#3A3733", fg:"#B7B0A5"}; }
+categories = loadCategories();
+rebuildCategoryGlobals();
+function populateCategorySelect(){
+  const sel = $('fCategory');
+  const prev = sel.value;
+  sel.innerHTML = CATS.map(c=>`<option>${escapeHtml(c)}</option>`).join('');
+  if(prev && CATS.includes(prev)) sel.value = prev;
+}
+populateCategorySelect();
 
 /* ---- Item name suggestions per subcategory: a starting catalog of the
    specific variants a Djibouti quincaillerie commonly stocks. Shown as
@@ -1614,7 +1890,7 @@ const DIAMETER_SUGGESTIONS = {
    so a custom unit can always be typed instead. */
 const UNIT_SUGGESTIONS = {
   "Ciment": ["sac","tonne","kg","m³"],
-  "Fer & Acier": ["barre","pièce","m","kg","tonne"],
+  "Fer & Acier": ["barre","pièce","tonne"],
   "Peinture": ["L","pot","bidon","kg"],
   "Plomberie": ["pièce","m","rouleau"],
   "Électricité": ["pièce","rouleau","m","boîte"],
@@ -1653,11 +1929,24 @@ function updateUnitOptions(){
    a button to fill the Stock field with that count. This never overwrites
    the stock value on its own — the person decides. */
 const CEMENT_BAG_KG = 50;               // standard cement bag weight (kg)
-const IRON_BAR_LENGTH_M = 12;           // standard rebar bar length (m)
+const IRON_BAR_LENGTH_M = 6;            // standard rebar bar length (m)
 function ironKgPerMeter(diameterMm){
   // kg/m for steel round bar: π/4 × d²(m) × 7850 kg/m³, simplified to mm² input
   if(!diameterMm || diameterMm<=0) return null;
   return 0.00617 * diameterMm * diameterMm;
+}
+// Effective per-piece weight for an iron/steel item: use the explicit
+// unitWeightKg if it was filled in, otherwise derive it from the diameter
+// (standard 12m bar) when that's known — covers "sometimes we know the
+// weight, sometimes we only know the diameter, sometimes neither".
+function ironEffectiveWeightKg(item){
+  const w = parseFloat(item && item.unitWeightKg);
+  if(w>0) return w;
+  if(item && item.category==='Fer & Acier'){
+    const kgPerM = ironKgPerMeter(parseFloat(item.diameter));
+    if(kgPerM) return round2(kgPerM * IRON_BAR_LENGTH_M);
+  }
+  return null;
 }
 function unitMeansTonne(u){ return /tonne/i.test(u||''); }
 function unitMeansKg(u){ return /^kg$/i.test((u||'').trim()); }
@@ -1681,16 +1970,58 @@ function unitMeansPieceLike(u){ return /pi[eè]ce|barre|unit[ée]|sac/i.test(u||
 function tonneFactorFor(item){
   if(!item) return null;
   if(unitMeansTonne(item.unit)) return 1; // base unit itself is the tonne
-  const w = parseFloat(item.unitWeightKg);
+  const w = item.category==='Fer & Acier' ? ironEffectiveWeightKg(item) : parseFloat(item.unitWeightKg);
   if(w && w>0) return 1000/w; // base units per tonne
   return null;
 }
 function formatStockCompound(item, qty){
   qty = (qty===undefined || qty===null) ? (item ? item.stock : 0) : qty;
   const baseUnit = (item && item.unit) || 'unité';
+  const plural = (n)=> n>=2 ? 's' : '';
   if(unitMeansTonne(item && item.unit)){
     return `${formatQty(qty)} tonne${qty>=2?'s':''}`;
   }
+  const isIron = item && item.category === 'Fer & Acier';
+  const w = isIron ? ironEffectiveWeightKg(item) : parseFloat(item && item.unitWeightKg);
+
+  if(isIron){
+    // Iron/steel: tonnes first, then whatever's left over in whole pieces
+    // (barres) — never a kg level, never a decimal on the piece count.
+    if(!(w>0)){
+      const whole = Math.round(qty);
+      return `${whole} ${baseUnit}${plural(whole)}`;
+    }
+    const factor = 1000/w; // pieces per tonne
+    let tonnes = Math.floor(qty/factor + 1e-9);
+    let remPieces = Math.round(qty - tonnes*factor);
+    if(remPieces >= Math.round(factor)){ tonnes += 1; remPieces -= Math.round(factor); } // float-rounding guard
+    const parts = [];
+    if(tonnes>0) parts.push(`${tonnes} tonne${plural(tonnes)}`);
+    if(remPieces>0) parts.push(`${remPieces} ${baseUnit}${plural(remPieces)}`);
+    return parts.length ? parts.join(' + ') : `0 ${baseUnit}`;
+  }
+
+  // Cement / powder / other bag-like items (white cement, ICC, ITC…):
+  // tonnes -> whole bags -> leftover kg, biggest to smallest, each level
+  // shown only when non-zero. Selling by kg always eats into the current
+  // partially-open bag first (the kg remainder here), then moves to the
+  // next bag — that falls straight out of storing stock as one continuous
+  // number of bags, no separate "which bag" bookkeeping needed.
+  if(w>0 && !unitMeansKg(item && item.unit)){
+    const factor = 1000/w; // bags per tonne
+    let tonnes = Math.floor(qty/factor + 1e-9);
+    const remBaseUnits = qty - tonnes*factor; // fractional bags left after removing whole tonnes
+    let wholeBags = Math.floor(remBaseUnits + 1e-9);
+    let remKg = round2((remBaseUnits - wholeBags) * w);
+    if(remKg >= w - 0.01){ wholeBags += 1; remKg = 0; } // float-rounding guard
+    if(wholeBags >= Math.round(factor)){ tonnes += 1; wholeBags -= Math.round(factor); } // float-rounding guard
+    const parts = [];
+    if(tonnes>0) parts.push(`${tonnes} tonne${plural(tonnes)}`);
+    if(wholeBags>0) parts.push(`${wholeBags} ${baseUnit}${plural(wholeBags)}`);
+    if(remKg>0) parts.push(`${formatQty(remKg)} kg`);
+    return parts.length ? parts.join(' + ') : `0 ${baseUnit}`;
+  }
+
   const factor = tonneFactorFor(item);
   if(!factor) return `${formatQty(qty)} ${baseUnit}`;
   const tonnes = Math.floor(qty/factor + 1e-9);
@@ -1774,7 +2105,8 @@ function altUnitsFor(item){
     picks: qtyQuickPicksFor(item.unit, item.qtyType)
   };
   const units = [base];
-  const w = parseFloat(item.unitWeightKg);
+  const isIron = item.category==='Fer & Acier';
+  const w = isIron ? ironEffectiveWeightKg(item) : parseFloat(item.unitWeightKg);
   if(w && w>0 && !unitMeansKg(item.unit) && !unitMeansTonne(item.unit)){
     // price per kg: use explicit priceKg if set, otherwise derive from base price / unitWeightKg
     const pkgExplicit = parseFloat(item.priceKg);
@@ -1782,13 +2114,17 @@ function altUnitsFor(item){
     // price per tonne: use explicit priceTonne if set, otherwise derive from priceKg * 1000
     const ptExplicit = parseFloat(item.priceTonne);
     const priceTonneBase = ptExplicit > 0 ? ptExplicit : round2(priceKgBase * 1000);
-    units.push({ code:'kg', label:'kg', factor: 1/w, price: round2(priceKgBase*mult), type:'bulk', step:1, picks:[1,2,5,10,25,50] });
+    // Iron/steel is only ever sold or tracked as tonne or piece — never kg.
+    if(!isIron){
+      units.push({ code:'kg', label:'kg', factor: 1/w, price: round2(priceKgBase*mult), type:'bulk', step:1, picks:[1,2,5,10,25,50] });
+    }
     units.push({ code:'tonne', label:'tonne', factor: 1000/w, price: round2(priceTonneBase*mult), type:'bulk', step:0.25, picks:[0.25,0.5,1,2,5] });
   }
   const len = parseFloat(item.unitLengthM);
-  if(len && len>0 && !unitMeansMeter(item.unit)){
+  if(len && len>0 && !unitMeansMeter(item.unit) && !isIron){
     // price per metre: e.g. "1 rouleau de câble = 100 m" — lets a roll be
     // sold whole OR cut and sold by the metre, same as kg/tonne for weight.
+    // (Not for iron bars — those are fixed 6m pieces, sold whole or by tonne.)
     const pmExplicit = parseFloat(item.priceMeter);
     const priceMeterBase = pmExplicit > 0 ? pmExplicit : round2((item.price||0) / len);
     units.push({ code:'metre', label:'m', factor: 1/len, price: round2(priceMeterBase*mult), type:'bulk', step:1, picks:[1,2,5,10,25,50] });
@@ -1997,7 +2333,7 @@ function renderImportSummary(updated, added, errors){
     addedWrap.style.display = 'block';
     $('importAddedList').innerHTML = added.map(it=>`
       <div class="hist-entry" data-import-added="${it.id}">
-        <div class="item-thumb-icon ${catMeta(it.category).cls}" id="importThumb_${it.id}">${catMeta(it.category).icon}</div>
+        <div class="item-thumb-icon" style="background:${catMeta(it.category).bg};color:${catMeta(it.category).fg};" id="importThumb_${it.id}">${catMeta(it.category).icon}</div>
         <div class="hist-body">
           <div class="hist-name">${escapeHtml(it.name)}</div>
           <div class="hist-meta">${escapeHtml(it.category)} · ${formatStockCompound(it)}</div>
@@ -2287,6 +2623,11 @@ function currentEditWeight(){
   const v = parseFloat($('fUnitWeightKg').value);
   if(v>0) return v;
   if($('fCategory').value==='Ciment') return CEMENT_BAG_KG;
+  if($('fCategory').value==='Fer & Acier'){
+    const dia = $('diameterField').style.display !== 'none' ? parseFloat($('fDiameter').value) : NaN;
+    const kgPerM = ironKgPerMeter(dia);
+    if(kgPerM) return round2(kgPerM * IRON_BAR_LENGTH_M);
+  }
   return 0;
 }
 function currentEditLength(){ return parseFloat($('fUnitLengthM').value) || 0; }
@@ -2294,12 +2635,15 @@ function refreshStockFieldState(){
   const w = currentEditWeight(), len = currentEditLength();
   const unit = $('fUnit').value.trim();
   const isTonneUnit = unitMeansTonne(unit);
+  const isIron = $('fCategory').value==='Fer & Acier';
   const tonneCapable = (isTonneUnit || w>0);
   // If the base unit itself IS the tonne, there's no separate tonne/kg
   // box to show (the piece field already IS the tonne count).
   $('fStockTonneWrap').style.display = (tonneCapable && !isTonneUnit) ? 'block' : 'none';
-  $('fStockKgWrap').style.display = (w>0 && !isTonneUnit) ? 'block' : 'none';
-  $('fStockMeterWrap').style.display = (len>0) ? 'block' : 'none';
+  // Iron/steel is tonne-or-piece only — never a kg box, and bars aren't
+  // sold by the metre (fixed 6m pieces), so no metre box either.
+  $('fStockKgWrap').style.display = (w>0 && !isTonneUnit && !isIron) ? 'block' : 'none';
+  $('fStockMeterWrap').style.display = (len>0 && !isIron) ? 'block' : 'none';
   $('fStockPieceExtraLbl').textContent = isTonneUnit ? ' (tonnes)' : '';
 }
 function syncStockFromBase(){
@@ -2319,12 +2663,13 @@ function computeCombinedBase(){
   const w = currentEditWeight();
   const unit = $('fUnit').value.trim();
   const isTonneUnit = unitMeansTonne(unit);
+  const isIron = $('fCategory').value==='Fer & Acier';
   const pieceVal = parseFloat($('fStock').value) || 0;
   if(isTonneUnit) return round2(pieceVal); // base unit itself IS the tonne
   let base = pieceVal;
   if(w>0){
     const tonneVal = parseFloat($('fStockTonne').value) || 0;
-    const kgVal = parseFloat($('fStockKg').value) || 0;
+    const kgVal = isIron ? 0 : (parseFloat($('fStockKg').value) || 0);
     base += tonneVal*(1000/w) + kgVal*(1/w);
   }
   return round2(base);
@@ -2332,7 +2677,8 @@ function computeCombinedBase(){
 function updateStockTotalPreview(){
   const w = currentEditWeight();
   const unit = $('fUnit').value.trim() || 'unité';
-  const fakeItem = { unit, unitWeightKg: w>0 ? w : null };
+  const category = $('fCategory').value;
+  const fakeItem = { unit, unitWeightKg: w>0 ? w : null, category };
   const base = computeCombinedBase();
   $('fStockTotalPreview').textContent = formatStockCompound(fakeItem, base);
 }
@@ -2454,7 +2800,7 @@ function buildSectionHeader(cat, count){
   const meta = catMeta(cat);
   const hd = document.createElement('div');
   hd.className = 'cat-section-hd';
-  hd.innerHTML = `<div class="cat-section-icon ${meta.cls}">${meta.icon}</div><div class="cat-section-name">${escapeHtml(cat)}</div><div class="cat-section-count">${count}</div>`;
+  hd.innerHTML = `<div class="cat-section-icon" style="background:${meta.bg};color:${meta.fg};">${meta.icon}</div><div class="cat-section-name">${escapeHtml(cat)}</div><div class="cat-section-count">${count}</div>`;
   return hd;
 }
 
@@ -2465,13 +2811,21 @@ function buildItemCard(it){
   const thumbIcon = subMeta ? subMeta.icon : meta.icon;
   const thumb = it.photo
     ? `<img class="item-thumb" src="${it.photo}" alt="${escapeHtml(it.name)}">`
-    : `<div class="item-thumb-icon ${meta.cls}">${thumbIcon}</div>`;
+    : `<div class="item-thumb-icon" style="background:${meta.bg};color:${meta.fg};">${thumbIcon}</div>`;
   let catLine = it.category||'—';
   if(it.subcategory) catLine += ' · ' + it.subcategory;
   if(it.diameter) catLine += ` · Ø${it.diameter}mm`;
   if(it.brand) catLine += ' · ' + it.brand;
   const card = document.createElement('div');
   card.className = 'item-card';
+  // Alt-unit prices (kg/tonne/m) render as small equal-size badges below the
+  // main price, instead of stacked lines of varying count — keeps every
+  // card's price block a predictable height regardless of how many
+  // conversions an item happens to have.
+  const altBadges = [];
+  if(it.category!=='Fer & Acier' && it.unitWeightKg > 0) altBadges.push(`${fmt(altUnitsFor(it).find(u=>u.code==='kg').price)}/kg`);
+  if((it.category==='Fer & Acier' ? ironEffectiveWeightKg(it) : it.unitWeightKg) > 0) altBadges.push(`${fmt(altUnitsFor(it).find(u=>u.code==='tonne').price)}/t`);
+  if(it.category!=='Fer & Acier' && it.unitLengthM > 0) altBadges.push(`${fmt(altUnitsFor(it).find(u=>u.code==='metre').price)}/m`);
   card.innerHTML = `
     <div class="item-top">
       <div class="item-main">
@@ -2483,7 +2837,10 @@ function buildItemCard(it){
         </div>
       </div>
       <div class="item-top-right">
-        <div class="item-price">${isSurgeActive(it) ? `<span class="was">${fmt(it.price||0)}</span>` : ''}${fmt(altUnitsFor(it)[0].price)} DJF<span class="unit">/ ${escapeHtml(it.unit||'unité')}</span>${it.unitWeightKg > 0 ? `<span class="unit" style="display:block;">${fmt(altUnitsFor(it).find(u=>u.code==='kg').price)} / kg</span>` : ''}${it.unitWeightKg > 0 ? `<span class="unit" style="display:block;">${fmt(altUnitsFor(it).find(u=>u.code==='tonne').price)} / t</span>` : ''}${it.unitLengthM > 0 ? `<span class="unit" style="display:block;">${fmt(altUnitsFor(it).find(u=>u.code==='metre').price)} / m</span>` : ''}${isSurgeActive(it) ? `<span class="surge-badge">🔥 MAJORÉ</span>` : ''}</div>
+        <div class="item-price">
+          <div class="item-price-main">${isSurgeActive(it) ? `<span class="was">${fmt(it.price||0)}</span>` : ''}<span>${fmt(altUnitsFor(it)[0].price)} DJF</span><span class="unit">/ ${escapeHtml(it.unit||'unité')}</span></div>
+          ${(altBadges.length || isSurgeActive(it)) ? `<div class="item-price-alts">${altBadges.map(b=>`<span class="item-price-alt">${b}</span>`).join('')}${isSurgeActive(it) ? `<span class="surge-badge">🔥 MAJORÉ</span>` : ''}</div>` : ''}
+        </div>
         ${currentRole==='owner' ? `<button type="button" class="item-edit-btn" title="Modifier / photo">✏️</button>` : ''}
       </div>
     </div>
@@ -2925,9 +3282,43 @@ const PAYMENT_METHODS = [
   {id:'card', label:'💳 Carte'},
   {id:'credit', label:'📝 Crédit'}
 ];
+// Methods that can be combined in a split/mixed payment. Credit is
+// deliberately excluded here — in split mode it's computed automatically
+// as whatever's left over (total minus what was actually paid), rather
+// than being something the cashier types in directly.
+const SPLITTABLE_METHODS = ['cash','waafi','dmoney','card'];
+/* Single source of truth for how a payment (single-method or split) is
+   described, used by the invoice list, the view screen, the share text,
+   and the receipt image alike. */
+function paymentLabelFor(inv){
+  if(inv.payment==='mixed' && inv.paymentSplit){
+    const parts = SPLITTABLE_METHODS.filter(m=> inv.paymentSplit[m] > 0).map(m=>{
+      const meta = PAYMENT_METHODS.find(p=>p.id===m);
+      return `${meta?meta.label:m} ${fmt(inv.paymentSplit[m])}`;
+    });
+    if(inv.paymentSplit.credit > 0) parts.push(`📝 Crédit ${fmt(inv.paymentSplit.credit)}`);
+    return parts.length ? parts.join(' + ') : '🔀 Partagé';
+  }
+  const pay = PAYMENT_METHODS.find(p=>p.id===inv.payment);
+  return pay ? pay.label : inv.payment;
+}
+function paymentPlainTextFor(inv){
+  if(inv.payment==='mixed' && inv.paymentSplit){
+    const parts = SPLITTABLE_METHODS.filter(m=> inv.paymentSplit[m] > 0).map(m=>{
+      const meta = PAYMENT_METHODS.find(p=>p.id===m);
+      return `${meta?meta.label.replace(/^\S+\s/,''):m} : ${fmt(inv.paymentSplit[m])} DJF`;
+    });
+    if(inv.paymentSplit.credit > 0) parts.push(`Crédit : ${fmt(inv.paymentSplit.credit)} DJF`);
+    return parts.join(', ');
+  }
+  const pay = PAYMENT_METHODS.find(p=>p.id===inv.payment);
+  return pay ? pay.label.replace(/^\S+\s/,'') : inv.payment;
+}
 let invLines = [];      // [{itemId, name, parts:[{code,label,factor,price,qty}, ...]}]
 let expandedLineId = null; // only one invoice line shows its input fields at a time — the rest collapse to a short summary
 let invPayment = 'cash';
+let invSplitMode = false; // true = paying with more than one method at once
+let invSplit = {cash:0, waafi:0, dmoney:0, card:0};
 let currentViewingInvoice = null;
 
 function renderPayChips(){
@@ -2940,12 +3331,58 @@ function renderPayChips(){
   });
 }
 
+/* ---- Split / mixed payment (e.g. half cash, half Waafi) ----
+   Off by default (one tap on a pay-chip is enough for the common case).
+   Toggling it on hides the single-choice chips and shows one amount
+   field per method instead; whatever isn't covered by cash/Waafi/D-
+   Money/Carte is treated as owed on credit automatically, so a partial
+   payment "just works" without a separate credit toggle. */
+function splitTotalEntered(){
+  return round2(SPLITTABLE_METHODS.reduce((s,m)=> s + (invSplit[m]||0), 0));
+}
+function renderSplitSummary(){
+  const total = calcInvoiceTotal();
+  const entered = splitTotalEntered();
+  const remaining = round2(total - entered);
+  const box = $('splitSummary');
+  if(!box) return;
+  if(Math.abs(remaining) < 0.01){
+    box.className = 'split-summary balanced';
+    box.textContent = `✓ Réparti : ${fmt(entered)} / ${fmt(total)} DJF`;
+  } else if(remaining > 0){
+    box.className = 'split-summary credit';
+    box.textContent = `Reste à crédit : ${fmt(remaining)} DJF (sur ${fmt(total)} DJF)`;
+  } else {
+    box.className = 'split-summary over';
+    box.textContent = `⚠️ Dépassement de ${fmt(-remaining)} DJF — vérifiez les montants`;
+  }
+}
+function setSplitMode(on){
+  invSplitMode = on;
+  $('invSplitWrap').style.display = on ? 'block' : 'none';
+  $('invPayChips').style.opacity = on ? '0.4' : '1';
+  $('invPayChips').style.pointerEvents = on ? 'none' : 'auto';
+  $('paySplitToggle').textContent = on ? '← Revenir à un seul mode de paiement' : '🔀 Paiement partagé (plusieurs méthodes)';
+  if(on) renderSplitSummary();
+}
+$('paySplitToggle').onclick = ()=> setSplitMode(!invSplitMode);
+[['splitCash','cash'],['splitWaafi','waafi'],['splitDmoney','dmoney'],['splitCard','card']].forEach(([id,key])=>{
+  $(id).oninput = ()=>{
+    const n = parseFloat($(id).value);
+    invSplit[key] = (isNaN(n) || n<0) ? 0 : n;
+    renderSplitSummary();
+  };
+});
+
 let editingInvoiceId = null; // set while modifying an already-created invoice instead of making a new one
 function openInvoiceCreate(){
   invLines = [];
   expandedLineId = null;
   editingInvoiceId = null;
   invPayment = 'cash';
+  invSplit = {cash:0, waafi:0, dmoney:0, card:0};
+  ['splitCash','splitWaafi','splitDmoney','splitCard'].forEach(id=> $(id).value = '');
+  setSplitMode(false);
   $('invClientName').value = '';
   $('invClientPhone').value = '';
   $('invNote').value = '';
@@ -2973,7 +3410,19 @@ function openInvoiceEdit(inv){
   editingInvoiceId = inv.id;
   invLines = [];
   expandedLineId = null;
-  invPayment = inv.payment || 'cash';
+  invPayment = (inv.payment==='mixed' ? 'cash' : inv.payment) || 'cash';
+  if(inv.payment==='mixed' && inv.paymentSplit){
+    invSplit = {cash:inv.paymentSplit.cash||0, waafi:inv.paymentSplit.waafi||0, dmoney:inv.paymentSplit.dmoney||0, card:inv.paymentSplit.card||0};
+    $('splitCash').value = invSplit.cash || '';
+    $('splitWaafi').value = invSplit.waafi || '';
+    $('splitDmoney').value = invSplit.dmoney || '';
+    $('splitCard').value = invSplit.card || '';
+    setSplitMode(true);
+  } else {
+    invSplit = {cash:0, waafi:0, dmoney:0, card:0};
+    ['splitCash','splitWaafi','splitDmoney','splitCard'].forEach(id=> $(id).value = '');
+    setSplitMode(false);
+  }
   $('invClientName').value = inv.client || '';
   $('invClientPhone').value = inv.phone || '';
   $('invNote').value = inv.note || '';
@@ -3026,7 +3475,7 @@ $('invItemSearch').oninput = e=>{
     return `<div class="inv-search-item" data-id="${it.id}">
       <div>
         <div class="inv-search-name">${escapeHtml(it.name)}</div>
-        <div class="inv-search-meta">${out?'Épuisé · ':''}Stock : ${formatQty(it.stock)} ${escapeHtml(it.unit||'')}</div>
+        <div class="inv-search-meta">${out?'Épuisé · ':''}Stock : ${escapeHtml(formatStockCompound(it))}</div>
       </div>
       <div class="inv-search-price">${fmt(altUnitsFor(it)[0].price)} DJF${isSurgeActive(it) ? ' 🔥' : ''}</div>
     </div>`;
@@ -3155,6 +3604,7 @@ function renderInvLines(){
   const wrap = $('invLinesWrap');
   const empty = invLines.length===0;
   $('invTotalVal').textContent = `${fmt(calcInvoiceTotal())} DJF`;
+  if(invSplitMode) renderSplitSummary();
   if(empty){
     wrap.innerHTML = `<div class="inv-empty-hint" id="invLinesEmpty">Aucun article ajouté pour l'instant.</div>`;
     return;
@@ -3188,10 +3638,7 @@ function renderInvLines(){
           </div>
         </div>
         <div class="inv-line-part-bottom">
-          ${currentRole==='owner'
-            ? `<input type="number" class="inv-line-part-price" inputmode="decimal" step="any" value="${p.price}" data-price="${l.itemId}" data-code="${p.code}">`
-            : `<div class="inv-line-part-price" style="background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;color:var(--dust-dim);font-family:'JetBrains Mono',monospace;font-size:13px;">${fmt(p.price)} DJF</div>`
-          }
+          <input type="number" class="inv-line-part-price" inputmode="decimal" step="any" value="${p.price}" data-price="${l.itemId}" data-code="${p.code}">
           <div class="inv-line-part-total">${fmt(p.price*p.qty)} DJF</div>
         </div>
       </div>`).join('');
@@ -3201,7 +3648,10 @@ function renderInvLines(){
         <div class="inv-line-name">${escapeHtml(l.name)}</div>
         <button type="button" class="inv-line-rm" data-rm="${l.itemId}">✕</button>
       </div>
-      ${it ? `<div class="hint" style="margin:0 0 4px;">Disponible : ${escapeHtml(formatStockCompound(it))}</div>` : ''}
+      ${it ? `
+      <div class="hint" style="margin:0 0 2px;">Disponible : ${escapeHtml(formatStockCompound(it))}</div>
+      ${lineBaseQty(l) > 0 ? `<div class="inv-line-remaining">➜ Il restera : ${escapeHtml(formatStockCompound(it, Math.max(0, round2(it.stock - lineBaseQty(l)))))}</div>` : ''}
+      ` : ''}
       ${partsHtml}
       <div class="inv-line-part" style="display:flex;justify-content:space-between;align-items:center;">
         <div class="inv-line-part-label" style="font-size:12.5px;">Total article</div>
@@ -3220,13 +3670,42 @@ function renderInvLines(){
   wrap.querySelectorAll('[data-price]').forEach(inp=> inp.onchange = ()=> setInvoiceLinePartPrice(inp.dataset.price, inp.dataset.code, inp.value));
 }
 
+/* Resolves what to store for `payment`/`paymentSplit` from the current
+   invoice-sheet state — a single method id, or a 'mixed' breakdown with
+   whatever's left over automatically counted as credit. Returns
+   {error} instead if the split amounts don't make sense. */
+function getPaymentPayload(){
+  if(invSplitMode){
+    const total = calcInvoiceTotal();
+    const entered = splitTotalEntered();
+    if(entered - total > 0.01){
+      return {error: `Le total réparti (${fmt(entered)} DJF) dépasse le montant de la facture (${fmt(total)} DJF)`};
+    }
+    return {
+      payment: 'mixed',
+      paymentSplit: {
+        cash: round2(invSplit.cash||0),
+        waafi: round2(invSplit.waafi||0),
+        dmoney: round2(invSplit.dmoney||0),
+        card: round2(invSplit.card||0),
+        credit: round2(Math.max(0, total - entered))
+      }
+    };
+  }
+  return { payment: invPayment, paymentSplit: null };
+}
 $('createInvoiceBtn').onclick = ()=>{
   if(invLines.length===0){ toast("Ajoutez au moins un article", true); return; }
   const usedLines = invLines.filter(l=> l.parts.some(p=>p.qty>0));
   if(usedLines.length===0){ toast("Entrez au moins une quantité", true); return; }
+  const clientName = $('invClientName').value.trim();
+  const clientPhone = $('invClientPhone').value.trim();
+  if(!clientName || !clientPhone){ toast("Le nom et le téléphone du client sont obligatoires", true); return; }
+  const payPayload = getPaymentPayload();
+  if(payPayload.error){ toast(payPayload.error, true); return; }
 
   if(editingInvoiceId){
-    saveInvoiceEdit(usedLines);
+    saveInvoiceEdit(usedLines, payPayload);
     return;
   }
 
@@ -3248,11 +3727,12 @@ $('createInvoiceBtn').onclick = ()=>{
   const invoice = {
     id: genId(),
     number,
-    client: $('invClientName').value.trim(),
-    phone: $('invClientPhone').value.trim(),
+    client: clientName,
+    phone: clientPhone,
     items: flatItems,
     total: calcInvoiceTotal(),
-    payment: invPayment,
+    payment: payPayload.payment,
+    paymentSplit: payPayload.paymentSplit,
     note: $('invNote').value.trim(),
     role: currentRole,
     createdAt: Date.now(),
@@ -3274,6 +3754,7 @@ $('createInvoiceBtn').onclick = ()=>{
     saveItemsToStorage();
     invoices.unshift(invoice);
     saveInvoices();
+    pushInvoiceToCloud(invoice);
     refreshUI();
     $('invoiceOverlay').classList.remove('show');
     toast(`Facture ${number} créée`);
@@ -3292,7 +3773,7 @@ $('createInvoiceBtn').onclick = ()=>{
    pre-edit state (items + total) is snapshotted into originalSnapshot so
    it's never lost; later edits keep that same original, only the current
    items/total move forward. */
-function saveInvoiceEdit(usedLines){
+function saveInvoiceEdit(usedLines, payPayload){
   const inv = invoices.find(i=>i.id===editingInvoiceId);
   if(!inv){ toast("Facture introuvable", true); return; }
 
@@ -3348,13 +3829,15 @@ function saveInvoiceEdit(usedLines){
   inv.total = calcInvoiceTotal();
   inv.client = $('invClientName').value.trim();
   inv.phone = $('invClientPhone').value.trim();
-  inv.payment = invPayment;
+  inv.payment = payPayload.payment;
+  inv.paymentSplit = payPayload.paymentSplit;
   inv.note = $('invNote').value.trim();
   inv.edited = true;
   inv.editedAt = Date.now();
 
   saveItemsToStorage();
   saveInvoices();
+  pushInvoiceToCloud(inv);
   refreshUI();
   editingInvoiceId = null;
   $('invoiceOverlay').classList.remove('show');
@@ -3380,7 +3863,6 @@ function renderInvoiceList(){
     return;
   }
   wrap.innerHTML = list.map(inv=>{
-    const pay = PAYMENT_METHODS.find(p=>p.id===inv.payment);
     const d = new Date(inv.createdAt);
     return `
       <div class="inv-card" data-id="${inv.id}">
@@ -3393,7 +3875,7 @@ function renderInvoiceList(){
         </div>
         <div class="inv-card-meta">
           <span>${d.toLocaleDateString('fr-FR',{day:'2-digit',month:'short'})} · ${d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}</span>
-          <span class="inv-pay-tag ${inv.payment==='credit'?'credit':''}">${pay?pay.label:inv.payment}</span>
+          <span class="inv-pay-tag ${(inv.payment==='credit' || (inv.paymentSplit && inv.paymentSplit.credit>0))?'credit':''}">${escapeHtml(paymentLabelFor(inv))}</span>
           <span>${inv.items.length} article${inv.items.length>1?'s':''}</span>
         </div>
       </div>`;
@@ -3420,9 +3902,33 @@ $('invoiceTabChips').querySelectorAll('[data-invtab]').forEach(chip=>{
 function openStoreSettings(){
   $('storeName').value = storeInfo.name || '';
   $('storePhone').value = storeInfo.phone || '';
+  $('storeAppLink').value = storeInfo.appLink || '';
+  $('cashierPinInput').value = currentCashierPin();
   setStoreLogoPreview(storeInfo.logo || null);
+  $('storeIdInput').value = window.__sqStoreId || localStorage.getItem('sq_store_id_v1') || '—';
+  $('joinStoreIdInput').value = '';
+  $('cloudSyncStatus').textContent = cloudSyncEnabled
+    ? '☁️ Connecté — les changements se synchronisent en direct avec cet identifiant.'
+    : '📴 Hors ligne pour le moment — les données restent sur cet appareil et se synchroniseront dès la reconnexion.';
   $('storeSettingsOverlay').classList.add('show');
 }
+$('copyStoreIdBtn').onclick = async ()=>{
+  try{ await navigator.clipboard.writeText($('storeIdInput').value); toast('Identifiant copié'); }
+  catch(e){ toast('Impossible de copier — sélectionnez le texte manuellement', true); }
+};
+$('joinStoreIdBtn').onclick = ()=>{
+  const newId = $('joinStoreIdInput').value.trim();
+  if(!newId){ toast("Collez d'abord un identifiant", true); return; }
+  if(newId === $('storeIdInput').value){ toast('Cet appareil utilise déjà cet identifiant', true); return; }
+  if(!confirm("Rejoindre cette boutique va remplacer les articles, factures et catégories de CET appareil par ceux de la boutique visée, dès la reconnexion. Continuer ?")) return;
+  try{
+    localStorage.setItem('sq_store_id_v1', newId);
+    toast('Identifiant mis à jour — rechargement…');
+    setTimeout(()=> location.reload(), 800);
+  }catch(e){
+    toast("Impossible d'enregistrer le nouvel identifiant", true);
+  }
+};
 function setStoreLogoPreview(dataUrl){
   if(dataUrl){
     $('storeLogoPreview').src = dataUrl;
@@ -3449,20 +3955,293 @@ $('fStoreLogo').onchange = async (e)=>{
 $('changeStoreLogoBtn').onclick = ()=> $('fStoreLogo').click();
 $('removeStoreLogoBtn').onclick = ()=> setStoreLogoPreview(null);
 $('saveStoreSettingsBtn').onclick = ()=>{
+  const newCashierPin = $('cashierPinInput').value.trim();
+  if(!/^\d{4}$/.test(newCashierPin)){
+    toast("Le code caissier doit être à 4 chiffres", true);
+    return;
+  }
+  if(newCashierPin === currentOwnerPin()){
+    toast("Ce code est déjà utilisé pour le propriétaire", true);
+    return;
+  }
   storeInfo = {
     name: $('storeName').value.trim(),
     phone: $('storePhone').value.trim(),
+    appLink: $('storeAppLink').value.trim(),
     logo: $('storeLogoPreviewWrap').style.display!=='none' ? $('storeLogoPreview').src : null
   };
   saveStoreInfo();
+  savePins(currentOwnerPin(), newCashierPin);
   toast("Informations de la boutique enregistrées");
   $('storeSettingsOverlay').classList.remove('show');
+};
+
+/* ---- Share the application link (Email / WhatsApp / copy / native
+   share sheet). Uses the link configured in Store settings if the owner
+   set one — that's the only reliably shareable option, since the app is
+   often opened as a local file (content://…) whose address means nothing
+   on someone else's phone. Falls back to the current page address only
+   as a last resort, with a warning. ---- */
+function getAppShareLink(){
+  return (storeInfo.appLink && storeInfo.appLink.trim()) || location.href;
+}
+function openShareApp(){
+  const hasConfiguredLink = !!(storeInfo.appLink && storeInfo.appLink.trim());
+  $('shareAppHint').textContent = hasConfiguredLink
+    ? "Envoyer le lien de l'application."
+    : "Aucun lien n'est configuré — ajoutez-en un dans ⚙️ Paramètres boutique pour un lien utilisable sur un autre téléphone. En attendant, l'adresse actuelle sera utilisée.";
+  $('shareViaSystemBtn').style.display = navigator.share ? 'block' : 'none';
+  $('shareAppOverlay').classList.add('show');
+}
+$('shareLinkBtn').onclick = openShareApp;
+$('closeShareAppBtn').onclick = ()=> $('shareAppOverlay').classList.remove('show');
+$('shareViaSystemBtn').onclick = async ()=>{
+  try{ await navigator.share({title: storeInfo.name || 'Application', text: `${storeInfo.name || 'Application'} — lien de l'application`, url: getAppShareLink()}); }
+  catch(e){ /* share sheet cancelled */ }
+};
+$('shareViaWhatsappBtn').onclick = ()=>{
+  const text = encodeURIComponent(`${storeInfo.name || 'Application'} : ${getAppShareLink()}`);
+  window.open(`https://wa.me/?text=${text}`, '_blank');
+};
+$('shareViaEmailBtn').onclick = ()=>{
+  const subject = encodeURIComponent(`${storeInfo.name || 'Application'} — Lien de l'application`);
+  const body = encodeURIComponent(`Voici le lien de l'application :\n${getAppShareLink()}`);
+  window.location.href = `mailto:?subject=${subject}&body=${body}`;
+};
+$('shareViaCopyBtn').onclick = async ()=>{
+  try{
+    await navigator.clipboard.writeText(getAppShareLink());
+    toast('Lien copié');
+  }catch(e){
+    toast('Impossible de copier — copiez-le manuellement', true);
+  }
+};
+
+/* ---- Category / subcategory manager ---- */
+let openCatMgrExpanded = null; // name of the category currently expanded in the list, if any
+let editingCategoryIdx = null; // index into `categories`, or null when creating a new one
+let editingSubcat = null;      // {catIdx, subIdx} of the subcategory being edited, or null when creating
+// Full swatch palette shown in the picker = every built-in category color +
+// the new-category cycle palette, so whatever nextCategoryColor() proposes
+// as the default is always one of the visible, selectable swatches.
+const CATEGORY_COLOR_CHOICES = DEFAULT_CATEGORIES.map(c=>({bg:c.bg, fg:c.fg})).concat(NEW_CATEGORY_PALETTE);
+function itemCountForCategory(catName){ return items.filter(i=>i.category===catName).length; }
+function itemCountForSubcategory(catName, subName){ return items.filter(i=>i.category===catName && i.subcategory===subName).length; }
+
+function openCategoryManager(){
+  openCatMgrExpanded = null;
+  renderCategoryManagerList();
+  $('categoryManagerOverlay').classList.add('show');
+}
+function renderCategoryManagerList(){
+  const wrap = $('categoryManagerList');
+  if(categories.length===0){
+    wrap.innerHTML = `<div class="cat-mgr-empty">Aucune catégorie — ajoutez-en une.</div>`;
+    return;
+  }
+  wrap.innerHTML = categories.map((c, ci)=>{
+    const count = itemCountForCategory(c.name);
+    const open = openCatMgrExpanded === c.name;
+    const subs = c.subcats || [];
+    const subsHtml = subs.length ? subs.map((s, si)=>{
+      const scount = itemCountForSubcategory(c.name, s.name);
+      return `
+      <div class="cat-mgr-sub-row">
+        <span>${s.icon||'•'}</span>
+        <div class="cat-mgr-sub-name">${escapeHtml(s.name)}</div>
+        ${scount ? `<span class="cat-mgr-count">${scount}</span>` : ''}
+        <button type="button" class="icon-btn" data-edit-sub="${ci}:${si}">✏️</button>
+      </div>`;
+    }).join('') : `<div class="hint" style="margin:6px 0 0;">Aucune sous-catégorie.</div>`;
+    return `
+    <div>
+      <div class="cat-mgr-row" data-toggle-cat="${c.name}">
+        <div class="cat-mgr-icon" style="background:${c.bg};color:${c.fg};">${c.icon||'📦'}</div>
+        <div class="cat-mgr-name">${escapeHtml(c.name)}</div>
+        ${count ? `<span class="cat-mgr-count">${count} art.</span>` : ''}
+        <button type="button" class="icon-btn" data-edit-cat="${ci}">✏️</button>
+        <span class="cat-mgr-chevron ${open?'open':''}">▶</span>
+      </div>
+      <div class="cat-mgr-subs ${open?'open':''}">
+        ${subsHtml}
+        <div class="cat-mgr-add-sub" data-add-sub="${ci}">+ Ajouter une sous-catégorie</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  wrap.querySelectorAll('[data-toggle-cat]').forEach(row=>{
+    row.onclick = (e)=>{
+      if(e.target.closest('[data-edit-cat]')) return;
+      const name = row.dataset.toggleCat;
+      openCatMgrExpanded = (openCatMgrExpanded === name) ? null : name;
+      renderCategoryManagerList();
+    };
+  });
+  wrap.querySelectorAll('[data-edit-cat]').forEach(btn=>{
+    btn.onclick = (e)=>{ e.stopPropagation(); openCategoryEdit(parseInt(btn.dataset.editCat,10)); };
+  });
+  wrap.querySelectorAll('[data-edit-sub]').forEach(btn=>{
+    btn.onclick = (e)=>{
+      e.stopPropagation();
+      const [ci, si] = btn.dataset.editSub.split(':').map(n=>parseInt(n,10));
+      openSubcategoryEdit(ci, si);
+    };
+  });
+  wrap.querySelectorAll('[data-add-sub]').forEach(el=>{
+    el.onclick = (e)=>{ e.stopPropagation(); openSubcategoryEdit(parseInt(el.dataset.addSub,10), null); };
+  });
+}
+$('categoriesBtn').onclick = openCategoryManager;
+$('closeCategoryManagerBtn').onclick = ()=> $('categoryManagerOverlay').classList.remove('show');
+
+function openCategoryEdit(idx){
+  editingCategoryIdx = idx;
+  const c = idx!==null ? categories[idx] : null;
+  $('categoryEditTitle').textContent = c ? 'Modifier la catégorie' : 'Nouvelle catégorie';
+  $('fCatName').value = c ? c.name : '';
+  $('fCatIcon').value = c ? c.icon : '';
+  const chosenColor = c ? {bg:c.bg, fg:c.fg} : nextCategoryColor();
+  $('catColorSwatches').innerHTML = CATEGORY_COLOR_CHOICES.map(col=>
+    `<button type="button" class="color-swatch ${col.bg===chosenColor.bg?'active':''}" data-bg="${col.bg}" data-fg="${col.fg}" style="background:${col.bg};"></button>`
+  ).join('');
+  $('catColorSwatches').querySelectorAll('.color-swatch').forEach(sw=>{
+    sw.onclick = ()=>{
+      $('catColorSwatches').querySelectorAll('.color-swatch').forEach(s=>s.classList.remove('active'));
+      sw.classList.add('active');
+    };
+  });
+  const blocked = c && itemCountForCategory(c.name) > 0;
+  $('catDeleteBlockNote').style.display = blocked ? 'block' : 'none';
+  if(blocked) $('catDeleteBlockNote').textContent = `${itemCountForCategory(c.name)} article(s) utilisent encore cette catégorie — réassignez-les avant de la supprimer.`;
+  $('deleteCategoryBtn').style.display = c ? 'block' : 'none';
+  $('deleteCategoryBtn').disabled = !!blocked;
+  $('deleteCategoryBtn').style.opacity = blocked ? '0.45' : '1';
+  $('categoryManagerOverlay').classList.remove('show');
+  $('categoryEditOverlay').classList.add('show');
+}
+$('addCategoryBtn').onclick = ()=> openCategoryEdit(null);
+$('cancelCategoryEditBtn').onclick = ()=>{
+  $('categoryEditOverlay').classList.remove('show');
+  $('categoryManagerOverlay').classList.add('show');
+};
+$('saveCategoryBtn').onclick = ()=>{
+  const name = $('fCatName').value.trim();
+  if(!name){ toast('Le nom de la catégorie est requis', true); return; }
+  const dupe = categories.some((c,i)=> c.name===name && i!==editingCategoryIdx);
+  if(dupe){ toast('Une catégorie porte déjà ce nom', true); return; }
+  const icon = $('fCatIcon').value.trim() || '📦';
+  const activeSwatch = $('catColorSwatches').querySelector('.color-swatch.active');
+  const bg = activeSwatch ? activeSwatch.dataset.bg : nextCategoryColor().bg;
+  const fg = activeSwatch ? activeSwatch.dataset.fg : nextCategoryColor().fg;
+
+  if(editingCategoryIdx===null){
+    categories.push({name, icon, bg, fg, subcats:[]});
+  } else {
+    const oldName = categories[editingCategoryIdx].name;
+    categories[editingCategoryIdx] = {...categories[editingCategoryIdx], name, icon, bg, fg};
+    if(oldName !== name){
+      items.forEach(it=>{ if(it.category===oldName) it.category = name; });
+      saveItemsToStorage();
+      if(activeCategory===oldName) activeCategory = name;
+      if(recapCategory===oldName) recapCategory = name;
+    }
+  }
+  saveCategories();
+  rebuildCategoryGlobals();
+  populateCategorySelect();
+  refreshUI();
+  $('categoryEditOverlay').classList.remove('show');
+  openCatMgrExpanded = editingCategoryIdx===null ? null : name;
+  renderCategoryManagerList();
+  $('categoryManagerOverlay').classList.add('show');
+  toast('Catégorie enregistrée');
+};
+$('deleteCategoryBtn').onclick = ()=>{
+  if(editingCategoryIdx===null) return;
+  const c = categories[editingCategoryIdx];
+  if(itemCountForCategory(c.name) > 0) return; // guarded by disabled state too
+  if(!confirm(`Supprimer la catégorie "${c.name}" ?`)) return;
+  categories.splice(editingCategoryIdx, 1);
+  saveCategories();
+  rebuildCategoryGlobals();
+  populateCategorySelect();
+  refreshUI();
+  $('categoryEditOverlay').classList.remove('show');
+  openCatMgrExpanded = null;
+  renderCategoryManagerList();
+  $('categoryManagerOverlay').classList.add('show');
+  toast('Catégorie supprimée');
+};
+
+function openSubcategoryEdit(catIdx, subIdx){
+  editingSubcat = {catIdx, subIdx};
+  const c = categories[catIdx];
+  const s = (subIdx!==null && c.subcats) ? c.subcats[subIdx] : null;
+  $('subcategoryEditTitle').textContent = s ? 'Modifier la sous-catégorie' : `Nouvelle sous-catégorie · ${c.name}`;
+  $('fSubcatName').value = s ? s.name : '';
+  $('fSubcatIcon').value = s ? s.icon : '';
+  const blocked = s && itemCountForSubcategory(c.name, s.name) > 0;
+  $('subcatDeleteBlockNote').style.display = blocked ? 'block' : 'none';
+  if(blocked) $('subcatDeleteBlockNote').textContent = `${itemCountForSubcategory(c.name, s.name)} article(s) utilisent encore cette sous-catégorie — réassignez-les avant de la supprimer.`;
+  $('deleteSubcategoryBtn').style.display = s ? 'block' : 'none';
+  $('deleteSubcategoryBtn').disabled = !!blocked;
+  $('deleteSubcategoryBtn').style.opacity = blocked ? '0.45' : '1';
+  $('categoryManagerOverlay').classList.remove('show');
+  $('subcategoryEditOverlay').classList.add('show');
+}
+$('cancelSubcategoryEditBtn').onclick = ()=>{
+  $('subcategoryEditOverlay').classList.remove('show');
+  $('categoryManagerOverlay').classList.add('show');
+};
+$('saveSubcategoryBtn').onclick = ()=>{
+  const {catIdx, subIdx} = editingSubcat;
+  const c = categories[catIdx];
+  if(!c.subcats) c.subcats = [];
+  const name = $('fSubcatName').value.trim();
+  if(!name){ toast('Le nom de la sous-catégorie est requis', true); return; }
+  const dupe = c.subcats.some((s,i)=> s.name===name && i!==subIdx);
+  if(dupe){ toast('Une sous-catégorie porte déjà ce nom', true); return; }
+  const icon = $('fSubcatIcon').value.trim() || '•';
+  if(subIdx===null){
+    c.subcats.push({name, icon});
+  } else {
+    const oldName = c.subcats[subIdx].name;
+    c.subcats[subIdx] = {name, icon};
+    if(oldName !== name){
+      items.forEach(it=>{ if(it.category===c.name && it.subcategory===oldName) it.subcategory = name; });
+      saveItemsToStorage();
+      if(activeSubcategory===oldName) activeSubcategory = name;
+    }
+  }
+  saveCategories();
+  rebuildCategoryGlobals();
+  refreshUI();
+  $('subcategoryEditOverlay').classList.remove('show');
+  openCatMgrExpanded = c.name;
+  renderCategoryManagerList();
+  $('categoryManagerOverlay').classList.add('show');
+  toast('Sous-catégorie enregistrée');
+};
+$('deleteSubcategoryBtn').onclick = ()=>{
+  const {catIdx, subIdx} = editingSubcat;
+  const c = categories[catIdx];
+  const s = c.subcats[subIdx];
+  if(itemCountForSubcategory(c.name, s.name) > 0) return;
+  if(!confirm(`Supprimer la sous-catégorie "${s.name}" ?`)) return;
+  c.subcats.splice(subIdx, 1);
+  saveCategories();
+  rebuildCategoryGlobals();
+  refreshUI();
+  $('subcategoryEditOverlay').classList.remove('show');
+  openCatMgrExpanded = c.name;
+  renderCategoryManagerList();
+  $('categoryManagerOverlay').classList.add('show');
+  toast('Sous-catégorie supprimée');
 };
 
 /* ---- Invoice view / share ---- */
 function buildInvoiceShareText(inv){
   const lines = inv.items.map(it=> `${it.name} — ${formatQty(it.qty)} ${it.unit||''} (${qtyTypeOf(it)==='bulk'?'vrac':'pièces'}) — ${fmt(it.price*it.qty)} DJF`);
-  const pay = PAYMENT_METHODS.find(p=>p.id===inv.payment);
   const d = new Date(inv.createdAt);
   let txt = `${storeInfo.name || 'Quincaillerie'} — Facture ${inv.number}\n`;
   if(storeInfo.phone) txt += `Tél : ${storeInfo.phone}\n`;
@@ -3470,7 +4249,7 @@ function buildInvoiceShareText(inv){
   if(inv.client) txt += `Client : ${inv.client}\n`;
   txt += `\n${lines.join('\n')}\n\n`;
   txt += `TOTAL : ${fmt(inv.total)} DJF\n`;
-  txt += `Paiement : ${pay?pay.label.replace(/^\S+\s/,''):inv.payment}`;
+  txt += `Paiement : ${paymentPlainTextFor(inv)}`;
   if(inv.note) txt += `\nNote : ${inv.note}`;
   return txt;
 }
@@ -3493,7 +4272,6 @@ function fitText(ctx, text, maxWidth){
   return t+'…';
 }
 async function renderInvoiceToCanvas(inv){
-  const pay = PAYMENT_METHODS.find(p=>p.id===inv.payment);
   const d = new Date(inv.createdAt);
   const W = 720, padX = 40, scale = 2;
   const big = document.createElement('canvas');
@@ -3573,7 +4351,7 @@ async function renderInvoiceToCanvas(inv){
   ctx.fillStyle = '#201E1C';
   y += 30;
   ctx.font = '400 13px Arial, sans-serif'; ctx.fillStyle = '#555';
-  ctx.fillText('Paiement : '+(pay ? pay.label.replace(/^\S+\s/,'') : inv.payment), padX, y);
+  ctx.fillText('Paiement : '+paymentPlainTextFor(inv), padX, y);
   y += 20;
   if(inv.note){
     ctx.fillText(fitText(ctx, 'Note : '+inv.note, W-padX*2), padX, y);
@@ -3613,7 +4391,6 @@ $('ivSaveImage').onclick = ()=>{
 
 function openInvoiceView(inv){
   currentViewingInvoice = inv;
-  const pay = PAYMENT_METHODS.find(p=>p.id===inv.payment);
   const d = new Date(inv.createdAt);
   if(storeInfo.logo){ $('ivLogo').src = storeInfo.logo; $('ivLogo').style.display='block'; }
   else{ $('ivLogo').style.display='none'; }
@@ -3646,7 +4423,7 @@ function openInvoiceView(inv){
     </div>
   `).join('');
   $('ivTotal').textContent = `${fmt(inv.total)} DJF`;
-  $('ivPayment').textContent = pay ? pay.label : inv.payment;
+  $('ivPayment').textContent = paymentLabelFor(inv);
   $('ivRole').textContent = inv.role==='owner' ? 'Propriétaire' : 'Caissier';
   if(inv.note){ $('ivNoteWrap').style.display='block'; $('ivNoteWrap').textContent = `Note : ${inv.note}`; }
   else{ $('ivNoteWrap').style.display='none'; }
@@ -3674,7 +4451,7 @@ function openInvoiceView(inv){
   } else {
     $('ivEditedBadge').style.display = 'none';
   }
-  $('ivEditBtn').style.display = 'block'; // both owner and cashier can edit; price is locked for cashier
+  $('ivEditBtn').style.display = currentRole==='owner' ? 'block' : 'none';
   $('ivEditBtn').onclick = ()=> openInvoiceEdit(inv);
   $('invoiceViewOverlay').classList.add('show');
 }
@@ -3712,16 +4489,164 @@ window.addEventListener('error', (e)=>{
 buildKeypad();
 updateDots();
 
+/* ---- Cloud sync (Firestore) ----
+   Additive on top of everything above: the app always reads/writes
+   local storage first (exactly as before) so it works fully offline,
+   and — only once the module script at the top of the page confirms a
+   signed-in Firebase connection — mirrors items, invoices, categories,
+   and store settings (name/phone/link, not the logo image) to
+   Firestore in the background, so several devices sharing the same
+   storeId (see ⚙️ Paramètres boutique) see each other's changes live.
+   Deliberately NOT synced for now, to keep this addition bounded:
+   photos/logo (base64 images can blow past Firestore's 1MB document
+   limit — kept device-local), PIN codes, and the stock movement
+   history log. Those can be added later the same way if wanted. */
+let cloudSyncEnabled = false;
+let fbc = null; // {db, storeId, doc, setDoc, deleteDoc, onSnapshot, collection, writeBatch}
+let knownCloudItemIds = new Set();
+let suppressNextItemsSnapshot = false;
+let suppressNextCategoriesSnapshot = false;
+let suppressNextSettingsSnapshot = false;
+
+function cloudStoreId(){ return fbc ? fbc.storeId : null; }
+
+async function pushItemsToCloud(){
+  if(!cloudSyncEnabled) return;
+  try{
+    const {db, storeId, doc, writeBatch} = fbc;
+    const batch = writeBatch(db);
+    const localIds = new Set(items.map(i=>i.id));
+    items.forEach(it=>{
+      const {photo, ...rest} = it; // photo stays device-local (size limit + simplicity)
+      batch.set(doc(db,'stores',storeId,'items',it.id), rest);
+    });
+    knownCloudItemIds.forEach(id=>{ if(!localIds.has(id)) batch.delete(doc(db,'stores',storeId,'items',id)); });
+    suppressNextItemsSnapshot = true;
+    await batch.commit();
+  }catch(e){ console.warn('Cloud sync (items) push failed — local copy is still saved:', e); }
+}
+async function pushInvoiceToCloud(invoice){
+  if(!cloudSyncEnabled) return;
+  try{
+    const {db, storeId, doc, setDoc} = fbc;
+    await setDoc(doc(db,'stores',storeId,'invoices',invoice.id), invoice);
+  }catch(e){ console.warn('Cloud sync (invoice) push failed — local copy is still saved:', e); }
+}
+async function pushCategoriesToCloud(){
+  if(!cloudSyncEnabled) return;
+  try{
+    const {db, storeId, doc, setDoc} = fbc;
+    suppressNextCategoriesSnapshot = true;
+    await setDoc(doc(db,'stores',storeId,'meta','categories'), {list: categories});
+  }catch(e){ console.warn('Cloud sync (categories) push failed — local copy is still saved:', e); }
+}
+async function pushStoreInfoToCloud(){
+  if(!cloudSyncEnabled) return;
+  try{
+    const {db, storeId, doc, setDoc} = fbc;
+    suppressNextSettingsSnapshot = true;
+    await setDoc(doc(db,'stores',storeId,'meta','settings'), {
+      name: storeInfo.name || '', phone: storeInfo.phone || '', appLink: storeInfo.appLink || ''
+      // logo intentionally excluded — device-local only
+    });
+  }catch(e){ console.warn('Cloud sync (store info) push failed — local copy is still saved:', e); }
+}
+
+function attachCloudListeners(){
+  const {db, storeId, doc, onSnapshot, collection, writeBatch} = fbc;
+
+  onSnapshot(collection(db,'stores',storeId,'items'), snap=>{
+    knownCloudItemIds = new Set(snap.docs.map(d=>d.id));
+    if(suppressNextItemsSnapshot){ suppressNextItemsSnapshot = false; return; }
+    if(snap.empty){
+      if(items.length>0) pushItemsToCloud(); // first device to connect this store — seed the cloud
+      return;
+    }
+    items = snap.docs.map(d=>{
+      const remote = {id:d.id, ...d.data()};
+      const local = items.find(i=>i.id===d.id);
+      return (local && local.photo) ? {...remote, photo: local.photo} : remote; // keep this device's own photo
+    });
+    saveItemsToStorage(true);
+    refreshUI();
+  }, err=> console.warn('Cloud sync (items) listener error:', err));
+
+  onSnapshot(collection(db,'stores',storeId,'invoices'), snap=>{
+    if(snap.empty){
+      if(invoices.length>0){
+        const batch = writeBatch(db);
+        invoices.forEach(inv=> batch.set(doc(db,'stores',storeId,'invoices',inv.id), inv));
+        batch.commit().catch(e=> console.warn('Cloud sync (invoices) initial push failed:', e));
+      }
+      return;
+    }
+    let changed = false;
+    snap.docChanges().forEach(change=>{
+      if(change.type==='removed') return; // invoices are never deleted in this app
+      const data = {id:change.doc.id, ...change.doc.data()};
+      const idx = invoices.findIndex(i=>i.id===data.id);
+      if(idx===-1){ invoices.unshift(data); changed = true; }
+      else if(JSON.stringify(invoices[idx]) !== JSON.stringify(data)){ invoices[idx] = data; changed = true; }
+    });
+    if(changed){
+      saveInvoices();
+      if($('invoiceListOverlay').classList.contains('show')) renderInvoiceList();
+    }
+  }, err=> console.warn('Cloud sync (invoices) listener error:', err));
+
+  onSnapshot(doc(db,'stores',storeId,'meta','categories'), snap=>{
+    if(suppressNextCategoriesSnapshot){ suppressNextCategoriesSnapshot = false; return; }
+    if(!snap.exists()){
+      if(categories.length>0) pushCategoriesToCloud();
+      return;
+    }
+    const list = snap.data().list;
+    if(Array.isArray(list)){
+      categories = list;
+      saveCategories(true);
+      rebuildCategoryGlobals();
+      populateCategorySelect();
+      refreshUI();
+    }
+  }, err=> console.warn('Cloud sync (categories) listener error:', err));
+
+  onSnapshot(doc(db,'stores',storeId,'meta','settings'), snap=>{
+    if(suppressNextSettingsSnapshot){ suppressNextSettingsSnapshot = false; return; }
+    if(!snap.exists()){
+      if(storeInfo.name || storeInfo.phone || storeInfo.appLink) pushStoreInfoToCloud();
+      return;
+    }
+    const d = snap.data();
+    storeInfo = {...storeInfo, name: d.name||'', phone: d.phone||'', appLink: d.appLink||''};
+    saveStoreInfo(true);
+    if($('storeSettingsOverlay').classList.contains('show')) openStoreSettings();
+  }, err=> console.warn('Cloud sync (store info) listener error:', err));
+}
+
+function initCloudSync(fb){
+  fbc = fb;
+  cloudSyncEnabled = true;
+  attachCloudListeners();
+}
+if(window.__sqFirebaseReady && window.__sqFirebase){
+  initCloudSync(window.__sqFirebase);
+} else {
+  window.addEventListener('sq-firebase-ready', (e)=> initCloudSync(e.detail));
+}
+
 let appStarted = false;
 function initApp(){
   if(appStarted) return; // guard: safe to call from multiple trigger points below
   appStarted = true;
   try{
     $('loading').style.display='none';
-    // Always start at the PIN screen — auto-login is disabled so the app
-    // locks itself on every cold start, not just when visibilitychange fires.
-    safeStorage.removeItem('sq_role');
-    $('login').style.display='flex';
+    const savedRole = safeStorage.getItem('sq_role');
+    if(savedRole && PINS[Object.keys(PINS).find(k=>PINS[k]===savedRole)] !== undefined){
+      currentRole = savedRole;
+      enterApp();
+    } else {
+      $('login').style.display='flex';
+    }
     listenItems();
   }catch(e){
     // Last resort: still get the person to the PIN screen even if data loading failed.
