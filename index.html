@@ -18,10 +18,15 @@
    load and sign in, it hands a small interface to the classic script
    below (via window.__sqFirebase + a 'sq-firebase-ready' event),
    which then mirrors items/invoices/categories/store settings to
-   Firestore in the background so several devices for the same shop
-   stay in sync live. If this fails for any reason (offline, blocked,
-   quota, etc.) the app just keeps working from local storage as
-   before — nothing here is required for the app to run.
+   Firestore in the background. If this fails for any reason (offline,
+   blocked, quota, etc.) the app just keeps working from local storage
+   as before — nothing here is required for the app to run.
+
+   One shared store, no pairing needed: every phone that opens this
+   file and gets online automatically reads/writes the SAME Firestore
+   data — there's no per-device ID to generate, copy, or match up.
+   That's what STORE_ID below is: a single fixed path (not a secret,
+   not unique per device) that every install of this app points at.
 
    Security note: the apiKey below is a public client identifier, not
    a secret — that's normal and expected for Firebase web apps (see
@@ -44,22 +49,11 @@
    info sent to Firebase) purely so the rule above has something to
    check — without it, Firestore's default rules deny everything, or
    the alternative (allow read,write: if true) would let anyone on
-   the internet who guesses/finds the storeId read or erase the shop's
-   data. Anonymous auth + this rule is the same pattern already used
-   in the other apps in this family.
+   the internet read or erase the shop's data. Anonymous auth + this
+   rule is the same pattern already used in the other apps in this
+   family.
 --------------------------------------------------------------- */
-// Which shop this device belongs to. Generated once per device on first
-// run (works even fully offline, since it's just a local ID — the
-// Firebase connection below is what actually uses it once available).
-// A second device joins the SAME shop by copying this ID from
-// ⚙️ Paramètres boutique into its own settings.
-const STORE_ID_KEY = 'sq_store_id_v1';
-let storeId = localStorage.getItem(STORE_ID_KEY);
-if(!storeId){
-  storeId = 'store_' + Math.random().toString(36).slice(2,10) + Date.now().toString(36);
-  try{ localStorage.setItem(STORE_ID_KEY, storeId); }catch(e){}
-}
-window.__sqStoreId = storeId;
+const STORE_ID = 'main'; // fixed — every install of this app shares this one store
 
 try{
   const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js");
@@ -86,7 +80,7 @@ try{
 
   onAuthStateChanged(auth, (user)=>{
     if(!user) return;
-    window.__sqFirebase = { db, auth, storeId, uid: user.uid, doc, setDoc, deleteDoc, onSnapshot, collection, writeBatch };
+    window.__sqFirebase = { db, auth, storeId: STORE_ID, uid: user.uid, doc, setDoc, deleteDoc, onSnapshot, collection, writeBatch };
     window.__sqFirebaseReady = true;
     window.dispatchEvent(new CustomEvent('sq-firebase-ready', { detail: window.__sqFirebase }));
   });
@@ -1054,17 +1048,8 @@ header{
       <input type="url" id="storeAppLink" placeholder="https://…">
     </div>
     <div class="field">
-      <label>Synchronisation cloud <span style="font-weight:400;color:var(--dust-dim);">(identifiant de la boutique)</span></label>
-      <div class="hint" id="cloudSyncStatus" style="margin:0 0 6px;">Vérification…</div>
-      <div style="display:flex;gap:8px;">
-        <input type="text" id="storeIdInput" readonly style="flex:1;font-family:'JetBrains Mono',monospace;font-size:12px;">
-        <button type="button" class="btn btn-secondary" id="copyStoreIdBtn" style="width:auto;padding:0 14px;">Copier</button>
-      </div>
-      <div class="hint" style="margin-top:6px;">Pour relier un 2ᵉ téléphone à cette même boutique : ouvrez cet écran sur l'autre appareil et collez cet identifiant ci-dessous, puis "Rejoindre".</div>
-      <div style="display:flex;gap:8px;margin-top:8px;">
-        <input type="text" id="joinStoreIdInput" placeholder="Coller un identifiant de boutique…" style="flex:1;font-family:'JetBrains Mono',monospace;font-size:12px;">
-        <button type="button" class="btn btn-secondary" id="joinStoreIdBtn" style="width:auto;padding:0 14px;">Rejoindre</button>
-      </div>
+      <label>Synchronisation cloud</label>
+      <div class="hint" id="cloudSyncStatus" style="margin:0;">Vérification…</div>
     </div>
     <div class="field">
       <label>Code caissier <span style="font-weight:400;color:var(--dust-dim);">(4 chiffres — donné au caissier pour se connecter)</span></label>
@@ -3905,30 +3890,11 @@ function openStoreSettings(){
   $('storeAppLink').value = storeInfo.appLink || '';
   $('cashierPinInput').value = currentCashierPin();
   setStoreLogoPreview(storeInfo.logo || null);
-  $('storeIdInput').value = window.__sqStoreId || localStorage.getItem('sq_store_id_v1') || '—';
-  $('joinStoreIdInput').value = '';
   $('cloudSyncStatus').textContent = cloudSyncEnabled
-    ? '☁️ Connecté — les changements se synchronisent en direct avec cet identifiant.'
-    : '📴 Hors ligne pour le moment — les données restent sur cet appareil et se synchroniseront dès la reconnexion.';
+    ? '☁️ Connecté — les changements se synchronisent en direct sur tous les téléphones.'
+    : '📴 Hors ligne pour le moment — les données restent sur cet appareil et se synchroniseront dès la reconnexion à internet.';
   $('storeSettingsOverlay').classList.add('show');
 }
-$('copyStoreIdBtn').onclick = async ()=>{
-  try{ await navigator.clipboard.writeText($('storeIdInput').value); toast('Identifiant copié'); }
-  catch(e){ toast('Impossible de copier — sélectionnez le texte manuellement', true); }
-};
-$('joinStoreIdBtn').onclick = ()=>{
-  const newId = $('joinStoreIdInput').value.trim();
-  if(!newId){ toast("Collez d'abord un identifiant", true); return; }
-  if(newId === $('storeIdInput').value){ toast('Cet appareil utilise déjà cet identifiant', true); return; }
-  if(!confirm("Rejoindre cette boutique va remplacer les articles, factures et catégories de CET appareil par ceux de la boutique visée, dès la reconnexion. Continuer ?")) return;
-  try{
-    localStorage.setItem('sq_store_id_v1', newId);
-    toast('Identifiant mis à jour — rechargement…');
-    setTimeout(()=> location.reload(), 800);
-  }catch(e){
-    toast("Impossible d'enregistrer le nouvel identifiant", true);
-  }
-};
 function setStoreLogoPreview(dataUrl){
   if(dataUrl){
     $('storeLogoPreview').src = dataUrl;
@@ -4495,8 +4461,9 @@ updateDots();
    and — only once the module script at the top of the page confirms a
    signed-in Firebase connection — mirrors items, invoices, categories,
    and store settings (name/phone/link, not the logo image) to
-   Firestore in the background, so several devices sharing the same
-   storeId (see ⚙️ Paramètres boutique) see each other's changes live.
+   Firestore in the background. Every phone that opens this file and
+   gets online automatically shares the SAME live data — there's no ID
+   to set up or match between devices.
    Deliberately NOT synced for now, to keep this addition bounded:
    photos/logo (base64 images can blow past Firestore's 1MB document
    limit — kept device-local), PIN codes, and the stock movement
@@ -4507,8 +4474,6 @@ let knownCloudItemIds = new Set();
 let suppressNextItemsSnapshot = false;
 let suppressNextCategoriesSnapshot = false;
 let suppressNextSettingsSnapshot = false;
-
-function cloudStoreId(){ return fbc ? fbc.storeId : null; }
 
 async function pushItemsToCloud(){
   if(!cloudSyncEnabled) return;
