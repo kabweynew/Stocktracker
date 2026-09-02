@@ -11,58 +11,22 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Stock">
 <meta name="theme-color" content="#E8590C">
-<script type="module">
-/* ---------------------------------------------------------------
-   Cloud sync (Firestore) — optional and additive. This app works
-   fully offline exactly as it always did; if this script manages to
-   load and sign in, it hands a small interface to the classic script
-   below (via window.__sqFirebase + a 'sq-firebase-ready' event),
-   which then mirrors items/invoices/categories/store settings to
-   Firestore in the background. If this fails for any reason (offline,
-   blocked, quota, etc.) the app just keeps working from local storage
-   as before — nothing here is required for the app to run.
+<!-- Firebase compat SDK — synchronous load, no ES modules, works on any URL -->
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+<script>
+// Firebase is now loaded synchronously above — safe to init immediately
+window.__sqLog = function(msg){
+  var el = document.getElementById('syncDebug');
+  if(el){ var d = new Date(); el.textContent = d.toLocaleTimeString()+' '+msg; }
+  console.log('[SQ]', msg);
+};
 
-   One shared store, no pairing needed: every phone that opens this
-   file and gets online automatically reads/writes the SAME Firestore
-   data — there's no per-device ID to generate, copy, or match up.
-   That's what STORE_ID below is: a single fixed path (not a secret,
-   not unique per device) that every install of this app points at.
-
-   Security note: the apiKey below is a public client identifier, not
-   a secret — that's normal and expected for Firebase web apps (see
-   https://firebase.google.com/docs/projects/api-keys). It does not by
-   itself grant access to any data. Real protection comes from the
-   Firestore security rules configured in the Firebase console for
-   this project, which MUST require a signed-in user for every read
-   and write. Paste this into Firestore → Rules there:
-
-     rules_version = '2';
-     service cloud.firestore {
-       match /databases/{database}/documents {
-         match /stores/{storeId}/{document=**} {
-           allow read, write: if request.auth != null;
-         }
-       }
-     }
-
-   This app signs in anonymously (no password to leak, no personal
-   info sent to Firebase) purely so the rule above has something to
-   check — without it, Firestore's default rules deny everything, or
-   the alternative (allow read,write: if true) would let anyone on
-   the internet read or erase the shop's data. Anonymous auth + this
-   rule is the same pattern already used in the other apps in this
-   family.
---------------------------------------------------------------- */
-const STORE_ID = 'main'; // fixed — every install of this app shares this one store
-
-try{
-  const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js");
-  const {
-    initializeFirestore, doc, setDoc, deleteDoc, onSnapshot, collection, writeBatch
-  } = await import("https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js");
-  const { getAuth, signInAnonymously, onAuthStateChanged } = await import("https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js");
-
-  const firebaseConfig = {
+(function(){
+  var STORE_ID = 'main';
+  window.__sqLog('Firebase compat scripts loaded — initializing…');
+  var firebaseConfig = {
     apiKey: "AIzaSyAR6kmAvp2xUcHDS2wvgr96npkWZt8Ltwc",
     authDomain: "mouna-16be7.firebaseapp.com",
     projectId: "mouna-16be7",
@@ -70,26 +34,39 @@ try{
     messagingSenderId: "585048583992",
     appId: "1:585048583992:web:e52fc35632bda5a3de1bcd"
   };
+  try {
+    firebase.initializeApp(firebaseConfig);
+    var db = firebase.firestore();
+    db.settings({ ignoreUndefinedProperties: true });
+    window.__sqLog('Firestore initialized — store: '+STORE_ID);
 
-  const app = initializeApp(firebaseConfig);
-  // ignoreUndefinedProperties: item/invoice objects in this app sometimes
-  // have optional fields left as undefined — Firestore would otherwise
-  // reject the whole write for that.
-  const db = initializeFirestore(app, { ignoreUndefinedProperties: true });
-  const auth = getAuth(app);
+    // Store the db and storeId globally right away — no auth needed
+    window.__sqFirebase = { db: db, storeId: STORE_ID };
+    window.__sqFirebaseReady = false;
+    window.__sqFirebaseCallbacks = window.__sqFirebaseCallbacks || [];
 
-  onAuthStateChanged(auth, (user)=>{
-    if(!user) return;
-    window.__sqFirebase = { db, auth, storeId: STORE_ID, uid: user.uid, doc, setDoc, deleteDoc, onSnapshot, collection, writeBatch };
-    window.__sqFirebaseReady = true;
-    window.dispatchEvent(new CustomEvent('sq-firebase-ready', { detail: window.__sqFirebase }));
-  });
-  signInAnonymously(auth).catch(err=>{
-    console.warn('Firebase sign-in failed — app stays fully usable offline:', err);
-  });
-}catch(err){
-  console.warn('Firebase unavailable — app stays fully usable offline:', err);
-}
+    function onFirebaseReady(){
+      window.__sqFirebaseReady = true;
+      window.__sqLog('sq-firebase-ready — notifying '+window.__sqFirebaseCallbacks.length+' listeners');
+      // Call any callbacks that registered before this fired
+      window.__sqFirebaseCallbacks.forEach(function(cb){ try{ cb(window.__sqFirebase); }catch(e){} });
+      window.__sqFirebaseCallbacks = [];
+      window.dispatchEvent(new CustomEvent('sq-firebase-ready', { detail: window.__sqFirebase }));
+    }
+
+    firebase.auth().signInAnonymously()
+      .then(function(cred){
+        window.__sqLog('Auth OK uid:'+(cred.user?cred.user.uid:'?'));
+      })
+      .catch(function(e){
+        window.__sqLog('Auth skipped ('+e.code+')');
+      })
+      .finally(onFirebaseReady);
+  } catch(e) {
+    window.__sqLog('Firebase INIT ERROR: '+e.message);
+    console.error('Firebase init failed:', e);
+  }
+})();
 </script>
 <script>
 /* ---------------------------------------------------------------
@@ -690,6 +667,7 @@ header{
     </div>
     <span id="syncClock">--:--:--</span>
   </div>
+  <div id="syncDebug" style="font-size:10px;padding:2px 18px;color:#888;font-family:monospace;background:var(--ink);border-bottom:1px solid var(--line);min-height:16px;"></div>
   <header>
     <div class="hd-row">
       <div>
@@ -1580,7 +1558,7 @@ function checkPin(){
   const role = PINS[pinBuffer];
   if(role){
     currentRole = role;
-    safeStorage.setItem('sq_role', role);
+    // Never persist the role — PIN is always required on every open/return
     enterApp();
   } else {
     document.querySelectorAll('.pin-dot').forEach(d=>d.classList.add('err'));
@@ -1619,13 +1597,24 @@ function enterApp(){
   }
 }
 
-$('logoutBtn').onclick = ()=>{
+function lockApp(){
   currentRole = null;
   safeStorage.removeItem('sq_role');
   pinBuffer=""; updateDots();
+  // Close any open overlays so PIN screen is clean on return
+  document.querySelectorAll('.overlay.show').forEach(o=>o.classList.remove('show'));
   $('appRoot').style.display='none';
   $('login').style.display='flex';
-};
+}
+
+$('logoutBtn').onclick = lockApp;
+
+// Auto-lock whenever the user leaves the app (switches tab, background, home button)
+document.addEventListener('visibilitychange', ()=>{
+  if(document.visibilityState === 'hidden' && currentRole){
+    lockApp();
+  }
+});
 
 /* ---------------- DATA ---------------- */
 function refreshUI(){
@@ -4510,124 +4499,101 @@ let suppressNextItemsSnapshot = false;
 let suppressNextCategoriesSnapshot = false;
 let suppressNextSettingsSnapshot = false;
 
+/* ---- Cloud push/pull helpers using Firebase compat SDK ---- */
+function colRef(sub){ return fbc.db.collection('stores').doc(fbc.storeId).collection(sub); }
+function metaRef(id){ return fbc.db.collection('stores').doc(fbc.storeId).collection('meta').doc(id); }
+
 async function pushItemsToCloud(){
   if(!cloudSyncEnabled) return;
   try{
     if(window.__setSyncStatus) window.__setSyncStatus('syncing','⏳ Envoi…');
-    const {db, storeId, doc, writeBatch} = fbc;
-    const batch = writeBatch(db);
+    const batch = fbc.db.batch();
     const localIds = new Set(items.map(i=>i.id));
     items.forEach(it=>{
-      const {photo, ...rest} = it; // photo stays device-local (size limit + simplicity)
-      batch.set(doc(db,'stores',storeId,'items',it.id), rest);
+      const {photo, ...rest} = it;
+      batch.set(colRef('items').doc(it.id), rest);
     });
-    knownCloudItemIds.forEach(id=>{ if(!localIds.has(id)) batch.delete(doc(db,'stores',storeId,'items',id)); });
+    knownCloudItemIds.forEach(id=>{ if(!localIds.has(id)) batch.delete(colRef('items').doc(id)); });
     suppressNextItemsSnapshot = true;
     await batch.commit();
     setTimeout(()=>{ if(window.__setSyncStatus) window.__setSyncStatus('online','🟢 En ligne · Synchronisé'); }, 600);
-  }catch(e){ console.warn('Cloud sync (items) push failed — local copy is still saved:', e); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Hors ligne'); }
+  }catch(e){ console.warn('pushItems failed:', e); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Hors ligne'); }
 }
 async function pushInvoiceToCloud(invoice){
   if(!cloudSyncEnabled) return;
-  try{
-    const {db, storeId, doc, setDoc} = fbc;
-    await setDoc(doc(db,'stores',storeId,'invoices',invoice.id), invoice);
-  }catch(e){ console.warn('Cloud sync (invoice) push failed — local copy is still saved:', e); }
+  try{ await colRef('invoices').doc(invoice.id).set(invoice); }
+  catch(e){ console.warn('pushInvoice failed:', e); }
 }
 async function pushCategoriesToCloud(){
   if(!cloudSyncEnabled) return;
-  try{
-    const {db, storeId, doc, setDoc} = fbc;
-    suppressNextCategoriesSnapshot = true;
-    await setDoc(doc(db,'stores',storeId,'meta','categories'), {list: categories});
-  }catch(e){ console.warn('Cloud sync (categories) push failed — local copy is still saved:', e); }
+  try{ suppressNextCategoriesSnapshot=true; await metaRef('categories').set({list:categories}); }
+  catch(e){ console.warn('pushCategories failed:', e); }
 }
 async function pushStoreInfoToCloud(){
   if(!cloudSyncEnabled) return;
   try{
-    const {db, storeId, doc, setDoc} = fbc;
-    suppressNextSettingsSnapshot = true;
-    await setDoc(doc(db,'stores',storeId,'meta','settings'), {
-      name: storeInfo.name || '', phone: storeInfo.phone || '', appLink: storeInfo.appLink || ''
-      // logo intentionally excluded — device-local only
-    });
-  }catch(e){ console.warn('Cloud sync (store info) push failed — local copy is still saved:', e); }
+    suppressNextSettingsSnapshot=true;
+    await metaRef('settings').set({name:storeInfo.name||'',phone:storeInfo.phone||'',appLink:storeInfo.appLink||''});
+  }catch(e){ console.warn('pushStoreInfo failed:', e); }
 }
 
 function attachCloudListeners(){
-  const {db, storeId, doc, onSnapshot, collection, writeBatch} = fbc;
-
-  onSnapshot(collection(db,'stores',storeId,'items'), snap=>{
+  window.__sqLog('attachCloudListeners — registering 4 Firestore listeners');
+  // Items
+  colRef('items').onSnapshot(snap=>{
+    window.__sqLog('items snap: '+snap.size+' docs');
     knownCloudItemIds = new Set(snap.docs.map(d=>d.id));
-    if(suppressNextItemsSnapshot){ suppressNextItemsSnapshot = false; return; }
-    if(snap.empty){
-      if(items.length>0) pushItemsToCloud(); // first device to connect this store — seed the cloud
-      return;
-    }
+    if(suppressNextItemsSnapshot){ suppressNextItemsSnapshot=false; return; }
+    if(snap.empty){ if(items.length>0) pushItemsToCloud(); return; }
     if(window.__setSyncStatus) window.__setSyncStatus('syncing','⏳ Mise à jour…');
     items = snap.docs.map(d=>{
       const remote = {id:d.id, ...d.data()};
       const local = items.find(i=>i.id===d.id);
-      return (local && local.photo) ? {...remote, photo: local.photo} : remote; // keep this device's own photo
+      return (local && local.photo) ? {...remote, photo:local.photo} : remote;
     });
     saveItemsToStorage(true);
     refreshUI();
     setTimeout(()=>{ if(window.__setSyncStatus) window.__setSyncStatus('online','🟢 En ligne · Synchronisé'); }, 800);
-  }, err=>{
-    console.warn('Cloud sync (items) listener error:', err);
-    if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync');
-  });
+  }, err=>{ console.warn('items listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
 
-  onSnapshot(collection(db,'stores',storeId,'invoices'), snap=>{
+  // Invoices
+  colRef('invoices').onSnapshot(snap=>{
     if(snap.empty){
       if(invoices.length>0){
-        const batch = writeBatch(db);
-        invoices.forEach(inv=> batch.set(doc(db,'stores',storeId,'invoices',inv.id), inv));
-        batch.commit().catch(e=> console.warn('Cloud sync (invoices) initial push failed:', e));
+        const batch = fbc.db.batch();
+        invoices.forEach(inv=> batch.set(colRef('invoices').doc(inv.id), inv));
+        batch.commit().catch(e=> console.warn('invoices seed failed:', e));
       }
       return;
     }
     let changed = false;
     snap.docChanges().forEach(change=>{
-      if(change.type==='removed') return; // invoices are never deleted in this app
+      if(change.type==='removed') return;
       const data = {id:change.doc.id, ...change.doc.data()};
       const idx = invoices.findIndex(i=>i.id===data.id);
-      if(idx===-1){ invoices.unshift(data); changed = true; }
-      else if(JSON.stringify(invoices[idx]) !== JSON.stringify(data)){ invoices[idx] = data; changed = true; }
+      if(idx===-1){ invoices.unshift(data); changed=true; }
+      else if(JSON.stringify(invoices[idx])!==JSON.stringify(data)){ invoices[idx]=data; changed=true; }
     });
-    if(changed){
-      saveInvoices();
-      if($('invoiceListOverlay').classList.contains('show')) renderInvoiceList();
-    }
-  }, err=>{ console.warn('Cloud sync (invoices) listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
+    if(changed){ saveInvoices(); if($('invoiceListOverlay').classList.contains('show')) renderInvoiceList(); }
+  }, err=>{ console.warn('invoices listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
 
-  onSnapshot(doc(db,'stores',storeId,'meta','categories'), snap=>{
-    if(suppressNextCategoriesSnapshot){ suppressNextCategoriesSnapshot = false; return; }
-    if(!snap.exists()){
-      if(categories.length>0) pushCategoriesToCloud();
-      return;
-    }
+  // Categories
+  metaRef('categories').onSnapshot(snap=>{
+    if(suppressNextCategoriesSnapshot){ suppressNextCategoriesSnapshot=false; return; }
+    if(!snap.exists){ if(categories.length>0) pushCategoriesToCloud(); return; }
     const list = snap.data().list;
-    if(Array.isArray(list)){
-      categories = list;
-      saveCategories(true);
-      rebuildCategoryGlobals();
-      populateCategorySelect();
-      refreshUI();
-    }
-  }, err=>{ console.warn('Cloud sync (categories) listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
+    if(Array.isArray(list)){ categories=list; saveCategories(true); rebuildCategoryGlobals(); populateCategorySelect(); refreshUI(); }
+  }, err=>{ console.warn('categories listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
 
-  onSnapshot(doc(db,'stores',storeId,'meta','settings'), snap=>{
-    if(suppressNextSettingsSnapshot){ suppressNextSettingsSnapshot = false; return; }
-    if(!snap.exists()){
-      if(storeInfo.name || storeInfo.phone || storeInfo.appLink) pushStoreInfoToCloud();
-      return;
-    }
+  // Settings
+  metaRef('settings').onSnapshot(snap=>{
+    if(suppressNextSettingsSnapshot){ suppressNextSettingsSnapshot=false; return; }
+    if(!snap.exists){ if(storeInfo.name||storeInfo.phone||storeInfo.appLink) pushStoreInfoToCloud(); return; }
     const d = snap.data();
-    storeInfo = {...storeInfo, name: d.name||'', phone: d.phone||'', appLink: d.appLink||''};
+    storeInfo = {...storeInfo, name:d.name||'', phone:d.phone||'', appLink:d.appLink||''};
     saveStoreInfo(true);
     if($('storeSettingsOverlay').classList.contains('show')) openStoreSettings();
-  }, err=>{ console.warn('Cloud sync (store info) listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
+  }, err=>{ console.warn('settings listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
 }
 
 /* ---- Live clock + sync status indicator ---- */
@@ -4666,15 +4632,23 @@ function attachCloudListeners(){
 })();
 
 function initCloudSync(fb){
+  if(cloudSyncEnabled) return; // guard: only init once
   fbc = fb;
   cloudSyncEnabled = true;
-  if(window.__setSyncStatus) window.__setSyncStatus('online', navigator.onLine ? '🟢 En ligne · Synchronisé' : '🔴 Hors ligne');
+  window.__sqLog('initCloudSync — attaching Firestore listeners');
+  if(window.__setSyncStatus) window.__setSyncStatus('syncing','⏳ Connexion Firestore…');
   attachCloudListeners();
 }
+
+// Use callback queue — works regardless of whether Firebase init
+// completed before or after this script ran
+window.__sqFirebaseCallbacks = window.__sqFirebaseCallbacks || [];
 if(window.__sqFirebaseReady && window.__sqFirebase){
+  // Already ready (rare but possible)
   initCloudSync(window.__sqFirebase);
 } else {
-  window.addEventListener('sq-firebase-ready', (e)=> initCloudSync(e.detail));
+  // Queue the callback — Firebase init will call it when done
+  window.__sqFirebaseCallbacks.push(initCloudSync);
 }
 
 let appStarted = false;
@@ -4683,16 +4657,10 @@ function initApp(){
   appStarted = true;
   try{
     $('loading').style.display='none';
-    const savedRole = safeStorage.getItem('sq_role');
-    if(savedRole && PINS[Object.keys(PINS).find(k=>PINS[k]===savedRole)] !== undefined){
-      currentRole = savedRole;
-      enterApp();
-    } else {
-      $('login').style.display='flex';
-    }
+    // Always start at the PIN screen — no session persistence
+    $('login').style.display='flex';
     listenItems();
   }catch(e){
-    // Last resort: still get the person to the PIN screen even if data loading failed.
     $('loading').style.display='none';
     $('login').style.display='flex';
   }
