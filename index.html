@@ -11,22 +11,58 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Stock">
 <meta name="theme-color" content="#E8590C">
-<!-- Firebase compat SDK — synchronous load, no ES modules, works on any URL -->
-<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
-<script>
-// Firebase is now loaded synchronously above — safe to init immediately
-window.__sqLog = function(msg){
-  var el = document.getElementById('syncDebug');
-  if(el){ var d = new Date(); el.textContent = d.toLocaleTimeString()+' '+msg; }
-  console.log('[SQ]', msg);
-};
+<script type="module">
+/* ---------------------------------------------------------------
+   Cloud sync (Firestore) — optional and additive. This app works
+   fully offline exactly as it always did; if this script manages to
+   load and sign in, it hands a small interface to the classic script
+   below (via window.__sqFirebase + a 'sq-firebase-ready' event),
+   which then mirrors items/invoices/categories/store settings to
+   Firestore in the background. If this fails for any reason (offline,
+   blocked, quota, etc.) the app just keeps working from local storage
+   as before — nothing here is required for the app to run.
 
-(function(){
-  var STORE_ID = 'main';
-  window.__sqLog('Firebase compat scripts loaded — initializing…');
-  var firebaseConfig = {
+   One shared store, no pairing needed: every phone that opens this
+   file and gets online automatically reads/writes the SAME Firestore
+   data — there's no per-device ID to generate, copy, or match up.
+   That's what STORE_ID below is: a single fixed path (not a secret,
+   not unique per device) that every install of this app points at.
+
+   Security note: the apiKey below is a public client identifier, not
+   a secret — that's normal and expected for Firebase web apps (see
+   https://firebase.google.com/docs/projects/api-keys). It does not by
+   itself grant access to any data. Real protection comes from the
+   Firestore security rules configured in the Firebase console for
+   this project, which MUST require a signed-in user for every read
+   and write. Paste this into Firestore → Rules there:
+
+     rules_version = '2';
+     service cloud.firestore {
+       match /databases/{database}/documents {
+         match /stores/{storeId}/{document=**} {
+           allow read, write: if request.auth != null;
+         }
+       }
+     }
+
+   This app signs in anonymously (no password to leak, no personal
+   info sent to Firebase) purely so the rule above has something to
+   check — without it, Firestore's default rules deny everything, or
+   the alternative (allow read,write: if true) would let anyone on
+   the internet read or erase the shop's data. Anonymous auth + this
+   rule is the same pattern already used in the other apps in this
+   family.
+--------------------------------------------------------------- */
+const STORE_ID = 'main'; // fixed — every install of this app shares this one store
+
+try{
+  const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js");
+  const {
+    initializeFirestore, doc, setDoc, deleteDoc, onSnapshot, collection, writeBatch
+  } = await import("https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js");
+  const { getAuth, signInAnonymously, onAuthStateChanged } = await import("https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js");
+
+  const firebaseConfig = {
     apiKey: "AIzaSyAR6kmAvp2xUcHDS2wvgr96npkWZt8Ltwc",
     authDomain: "mouna-16be7.firebaseapp.com",
     projectId: "mouna-16be7",
@@ -34,39 +70,26 @@ window.__sqLog = function(msg){
     messagingSenderId: "585048583992",
     appId: "1:585048583992:web:e52fc35632bda5a3de1bcd"
   };
-  try {
-    firebase.initializeApp(firebaseConfig);
-    var db = firebase.firestore();
-    db.settings({ ignoreUndefinedProperties: true });
-    window.__sqLog('Firestore initialized — store: '+STORE_ID);
 
-    // Store the db and storeId globally right away — no auth needed
-    window.__sqFirebase = { db: db, storeId: STORE_ID };
-    window.__sqFirebaseReady = false;
-    window.__sqFirebaseCallbacks = window.__sqFirebaseCallbacks || [];
+  const app = initializeApp(firebaseConfig);
+  // ignoreUndefinedProperties: item/invoice objects in this app sometimes
+  // have optional fields left as undefined — Firestore would otherwise
+  // reject the whole write for that.
+  const db = initializeFirestore(app, { ignoreUndefinedProperties: true });
+  const auth = getAuth(app);
 
-    function onFirebaseReady(){
-      window.__sqFirebaseReady = true;
-      window.__sqLog('sq-firebase-ready — notifying '+window.__sqFirebaseCallbacks.length+' listeners');
-      // Call any callbacks that registered before this fired
-      window.__sqFirebaseCallbacks.forEach(function(cb){ try{ cb(window.__sqFirebase); }catch(e){} });
-      window.__sqFirebaseCallbacks = [];
-      window.dispatchEvent(new CustomEvent('sq-firebase-ready', { detail: window.__sqFirebase }));
-    }
-
-    firebase.auth().signInAnonymously()
-      .then(function(cred){
-        window.__sqLog('Auth OK uid:'+(cred.user?cred.user.uid:'?'));
-      })
-      .catch(function(e){
-        window.__sqLog('Auth skipped ('+e.code+')');
-      })
-      .finally(onFirebaseReady);
-  } catch(e) {
-    window.__sqLog('Firebase INIT ERROR: '+e.message);
-    console.error('Firebase init failed:', e);
-  }
-})();
+  onAuthStateChanged(auth, (user)=>{
+    if(!user) return;
+    window.__sqFirebase = { db, auth, storeId: STORE_ID, uid: user.uid, doc, setDoc, deleteDoc, onSnapshot, collection, writeBatch };
+    window.__sqFirebaseReady = true;
+    window.dispatchEvent(new CustomEvent('sq-firebase-ready', { detail: window.__sqFirebase }));
+  });
+  signInAnonymously(auth).catch(err=>{
+    console.warn('Firebase sign-in failed — app stays fully usable offline:', err);
+  });
+}catch(err){
+  console.warn('Firebase unavailable — app stays fully usable offline:', err);
+}
 </script>
 <script>
 /* ---------------------------------------------------------------
@@ -109,9 +132,7 @@ window.__sqLog = function(msg){
   // which silently fails Chrome's installability check with no error
   // anywhere. Using location.href/origin here fixes that.
   var startUrl = location.href.split('#')[0].split('?')[0];
-  var scopeUrl;
-  try{ scopeUrl = new URL('.', location.href).toString(); }
-  catch(e){ scopeUrl = startUrl; } // content:// or file:// URLs can't be used as a base URL
+  var scopeUrl = new URL('.', location.href).toString();
 
   var manifest = {
     name: "Stock Quincaillerie",
@@ -220,31 +241,6 @@ input,select{font-family:inherit;}
 .key:active{background:var(--orange);border-color:var(--orange);transform:scale(0.94);}
 .key.ghost{background:transparent;border:none;color:var(--dust-dim);}
 
-/* ---------- Sync status bar ---------- */
-#syncBar{
-  display:flex;align-items:center;justify-content:space-between;
-  padding:5px 18px;font-size:11.5px;font-family:'JetBrains Mono',monospace;
-  background:var(--panel);border-bottom:1px solid var(--line);
-  gap:10px;min-height:28px;
-  transition:background .4s;
-}
-#syncBar.online{ background:rgba(63,166,107,0.10); }
-#syncBar.offline{ background:rgba(214,69,69,0.10); }
-#syncBar.syncing{ background:rgba(232,89,12,0.10); }
-.sync-dot{
-  width:8px;height:8px;border-radius:50%;flex:none;
-  background:var(--dust-dim);transition:background .4s;
-}
-#syncBar.online  .sync-dot{ background:var(--green); box-shadow:0 0 6px var(--green); }
-#syncBar.offline .sync-dot{ background:var(--red);   box-shadow:0 0 6px var(--red); }
-#syncBar.syncing .sync-dot{ background:var(--orange); animation:pulse-dot 0.8s ease-in-out infinite; }
-@keyframes pulse-dot{0%,100%{opacity:1}50%{opacity:0.3}}
-.sync-label{ color:var(--dust-dim); letter-spacing:0.5px; font-size:11px; }
-#syncBar.online  .sync-label{ color:var(--green); }
-#syncBar.offline .sync-label{ color:var(--red); }
-#syncBar.syncing .sync-label{ color:var(--orange); }
-#syncClock{ color:var(--dust-dim); letter-spacing:1px; font-size:11px; text-align:right; white-space:nowrap; }
-
 /* ---------- Header ---------- */
 header{
   position:sticky;top:0;z-index:20;
@@ -261,6 +257,7 @@ header{
   color:var(--ink);background:var(--orange);padding:4px 9px;border-radius:3px;text-transform:uppercase;font-weight:700;white-space:nowrap;
 }
 .hd-role.cashier{background:var(--yellow);}
+.hd-role.developer{background:var(--green);}
 .logout-btn{background:none;border:none;color:var(--dust-dim);font-size:12px;text-decoration:underline;cursor:pointer;padding:6px 0;}
 .hd-links{display:flex;gap:10px;row-gap:4px;justify-content:flex-end;flex-wrap:wrap;max-width:200px;}
 
@@ -579,6 +576,14 @@ header{
 }
 .field-row{display:flex;gap:10px;}
 .field-row .field{flex:1;}
+.pin-live-wrap{position:relative;}
+.pin-live-wrap input{padding-right:40px;}
+.pin-live-tick{
+  position:absolute;right:12px;top:50%;transform:translateY(-50%) scale(.4);
+  color:var(--green);font-size:20px;font-weight:700;opacity:0;pointer-events:none;
+  transition:opacity .18s ease,transform .18s ease;
+}
+.pin-live-tick.show{opacity:1;transform:translateY(-50%) scale(1);}
 .btn{
   width:100%;padding:14px;border-radius:9px;border:none;font-weight:700;font-size:15px;
   cursor:pointer;text-transform:uppercase;letter-spacing:0.5px;margin-top:6px;
@@ -657,17 +662,34 @@ header{
   <div class="keypad" id="keypad"></div>
 </div>
 
+<!-- ===================== DEVELOPER PANEL ===================== -->
+<div class="overlay" id="devPanelOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title">🛠️ Panneau développeur</h2>
+    <div class="hint" style="margin-top:-8px;">Voir et gérer les codes Propriétaire et Caissier. Chaque code est enregistré automatiquement dès que 4 chiffres sont saisis.</div>
+    <div class="field">
+      <label>Code Propriétaire</label>
+      <div class="pin-live-wrap">
+        <input type="text" id="devOwnerPinInput" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="••••">
+        <span class="pin-live-tick" id="devOwnerPinTick">✓</span>
+      </div>
+    </div>
+    <div class="field">
+      <label>Code Caissier</label>
+      <div class="pin-live-wrap">
+        <input type="text" id="devCashierPinInput" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="••••">
+        <span class="pin-live-tick" id="devCashierPinTick">✓</span>
+      </div>
+    </div>
+    <button class="btn btn-secondary" id="devResetOwnerBtn" style="margin-top:8px;">Réinitialiser le code Propriétaire (1234)</button>
+    <button class="btn btn-secondary" id="devResetCashierBtn" style="margin-top:8px;">Réinitialiser le code Caissier (5678)</button>
+    <button class="btn btn-secondary" id="closeDevPanelBtn" style="margin-top:8px;">Fermer</button>
+  </div>
+</div>
+
 <!-- ===================== APP ===================== -->
 <div class="app" id="appRoot" style="display:none;">
-  <!-- Live sync status bar -->
-  <div id="syncBar">
-    <div style="display:flex;align-items:center;gap:7px;">
-      <div class="sync-dot"></div>
-      <span class="sync-label" id="syncLabel">Connexion…</span>
-    </div>
-    <span id="syncClock">--:--:--</span>
-  </div>
-  <div id="syncDebug" style="font-size:10px;padding:2px 18px;color:#888;font-family:monospace;background:var(--ink);border-bottom:1px solid var(--line);min-height:16px;"></div>
   <header>
     <div class="hd-row">
       <div>
@@ -680,7 +702,7 @@ header{
       </div>
       <div style="text-align:right;">
         <div class="hd-role" id="roleBadge">Propriétaire</div>
-        <div class="hd-links"><button class="logout-btn" id="storeSettingsBtn" style="display:none;" title="Paramètres boutique">⚙️</button><button class="logout-btn" id="categoriesBtn" style="display:none;" title="Gérer les catégories">🏷️ Catégories</button><button class="logout-btn" id="importExcelBtn">Importer Excel</button><input type="file" id="fImportExcel" accept=".xlsx,.xls,.csv" style="display:none;"><button class="logout-btn" id="exportExcelBtn">Exporter Excel</button><button class="logout-btn" id="templateItemsBtn">Modèle articles</button><button class="logout-btn" id="importItemsBtn">Importer articles</button><input type="file" id="fImportItems" accept=".xlsx,.xls,.csv" style="display:none;"><button class="logout-btn" id="importPhotosBtn">Importer photos</button><input type="file" id="fImportPhotos" accept="image/*" multiple style="display:none;"><button class="logout-btn" id="invoiceListBtn">Factures</button><button class="logout-btn" id="recapBtn">Récap stock</button><button class="logout-btn" id="historyBtn">Historique</button><button class="logout-btn" id="logoutBtn">Déconnexion</button></div>
+        <div class="hd-links"><button class="logout-btn" id="devPanelBtn" style="display:none;" title="Panneau développeur">🛠️ Développeur</button><button class="logout-btn" id="storeSettingsBtn" style="display:none;" title="Paramètres boutique">⚙️</button><button class="logout-btn" id="categoriesBtn" style="display:none;" title="Gérer les catégories">🏷️ Catégories</button><button class="logout-btn" id="importExcelBtn">Importer Excel</button><input type="file" id="fImportExcel" accept=".xlsx,.xls,.csv" style="display:none;"><button class="logout-btn" id="exportExcelBtn">Exporter Excel</button><button class="logout-btn" id="templateItemsBtn">Modèle articles</button><button class="logout-btn" id="importItemsBtn">Importer articles</button><input type="file" id="fImportItems" accept=".xlsx,.xls,.csv" style="display:none;"><button class="logout-btn" id="importPhotosBtn">Importer photos</button><input type="file" id="fImportPhotos" accept="image/*" multiple style="display:none;"><button class="logout-btn" id="invoiceListBtn">Factures</button><button class="logout-btn" id="recapBtn">Récap stock</button><button class="logout-btn" id="historyBtn">Historique</button><button class="logout-btn" id="changePinBtn" title="Changer mon code">🔑 Mon code</button><button class="logout-btn" id="logoutBtn">Déconnexion</button></div>
       </div>
     </div>
     <div class="stats-row">
@@ -889,37 +911,15 @@ header{
   </div>
 </div>
 
-<!-- ===================== SELL / RESTOCK SHEET ===================== -->
+<!-- ===================== ITEM DETAIL SHEET ===================== -->
 <div class="overlay" id="sellOverlay">
   <div class="sheet">
     <div class="sheet-handle"></div>
     <img id="sellItemPhoto" class="photo-preview" style="display:none;max-height:160px;" alt="">
-    <h2 class="sheet-title" id="sellSheetTitle">Vendre</h2>
+    <h2 class="sheet-title" id="sellSheetTitle">Article</h2>
     <p class="login-sub" id="sellItemInfo" style="margin-bottom:8px;"></p>
-    <div class="unit-pick-row" id="sellUnitPickRow" style="display:none;"></div>
-    <div class="qty-stepper" id="qtyStepperRow">
-      <button class="qty-btn" id="qtyMinus">−</button>
-      <input type="number" class="qty-val" id="qtyVal" inputmode="decimal" step="any">
-      <button class="qty-btn" id="qtyPlus">+</button>
-    </div>
-    <div class="qty-quick" id="qtyQuick"></div>
-    <div class="field-row" id="restockComboRow" style="display:none;margin-top:4px;">
-      <div class="field">
-        <label>Tonnes</label>
-        <input type="number" id="restockTonneVal" inputmode="decimal" step="any" placeholder="0">
-      </div>
-      <div class="field">
-        <label id="restockPieceLbl">Pièces</label>
-        <input type="number" id="restockPieceVal" inputmode="decimal" step="any" placeholder="0">
-      </div>
-    </div>
-    <p class="hint" style="text-align:center;margin-top:10px;" id="sellTotalTxt"></p>
-    <div class="btn-row" style="margin-top:12px;">
-      <button class="btn btn-secondary" id="restockBtn">+ Réassort</button>
-      <button class="btn btn-primary" id="confirmSellBtn">Confirmer la vente</button>
-    </div>
     <button class="btn btn-secondary" id="editFromSellBtn" style="margin-top:8px;">✏️ Modifier l'article / la photo</button>
-    <button class="btn btn-secondary" id="cancelSellBtn" style="margin-top:8px;">Annuler</button>
+    <button class="btn btn-secondary" id="cancelSellBtn" style="margin-top:8px;">Fermer</button>
   </div>
 </div>
 
@@ -1140,6 +1140,23 @@ header{
     <button type="button" class="btn btn-secondary share-opt-btn" id="shareViaEmailBtn">✉️ Email</button>
     <button type="button" class="btn btn-secondary share-opt-btn" id="shareViaCopyBtn">🔗 Copier le lien</button>
     <button type="button" class="btn btn-secondary" id="closeShareAppBtn" style="margin-top:8px;">Fermer</button>
+  </div>
+</div>
+
+<!-- ===================== CHANGE MY PIN ===================== -->
+<div class="overlay" id="changePinOverlay">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 class="sheet-title">Changer mon code</h2>
+    <div class="hint" style="margin-top:-8px;">Entrez un nouveau code à 4 chiffres — il est enregistré automatiquement dès la 4ᵉ chiffre.</div>
+    <div class="field">
+      <label>Nouveau code</label>
+      <div class="pin-live-wrap">
+        <input type="text" id="myPinLiveInput" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="••••">
+        <span class="pin-live-tick" id="myPinLiveTick">✓</span>
+      </div>
+    </div>
+    <button class="btn btn-secondary" id="closeChangePinBtn" style="margin-top:8px;">Fermer</button>
   </div>
 </div>
 
@@ -1398,7 +1415,35 @@ function currentOwnerPin(){
 }
 let PINS = loadPins();
 
+/* Developer access — a separate, hardcoded 4-digit code (NOT stored in
+   localStorage, NOT visible or changeable from within the app) that logs
+   you straight into the app as the 'developer' role — full access, plus
+   a 🛠️ Développeur button in the header that opens a panel to see the
+   current owner/cashier PINs, edit either one live, or reset either to
+   its default. This is for you (the developer) to provide support if a
+   shop owner forgets their PIN and locks themselves out — hand them the
+   reset, or walk them through something hands-on yourself.
+
+   IMPORTANT — security tradeoff, read before relying on this: this is
+   a single static HTML file, not a server with a real secret store.
+   Anyone who opens "view source" on a deployed copy of this file can
+   read the code below in plain text, same as the Firebase API key
+   discussed elsewhere in this file. A 4-digit code is also only
+   10,000 possibilities — trivial to brute-force by a script, though
+   slow to guess by hand-typing on a phone keypad (the existing threat
+   model for the owner/cashier PINs already assumes a determined
+   in-person attacker isn't the concern; this maintenance code is no
+   weaker than that, but no stronger either). Treat this as a
+   convenience for legitimate support, not a strong security boundary
+   — and change the value below to something only you know before
+   handing a shop owner their copy of this file, ideally a different
+   code per shop so one leak doesn't expose every shop you run this
+   app for. */
+const MAINTENANCE_PIN = "8204";
+
 let currentRole = null;
+// Developer has full owner-level access (for support) plus its own panel.
+function isOwnerLevel(){ return currentRole==='owner' || currentRole==='developer'; }
 let items = [];
 let activeCategory = "Tous";
 let activeSubcategory = "Tous";
@@ -1456,8 +1501,6 @@ $('fPhoto').onchange = async (e)=>{
 $('removePhotoBtn').onclick = ()=> setPhotoPreview(null);
 $('changePhotoBtn').onclick = ()=> $('fPhoto').click();
 let sellingItem = null;
-let sellMode = "sell"; // sell | restock
-let qty = 1;
 
 function toast(msg, err){
   const t = $('toast');
@@ -1555,10 +1598,18 @@ function pressDigit(d){
   }
 }
 function checkPin(){
+  if(pinBuffer === MAINTENANCE_PIN){
+    pinBuffer = "";
+    updateDots();
+    currentRole = 'developer';
+    safeStorage.setItem('sq_role', 'developer');
+    enterApp();
+    return;
+  }
   const role = PINS[pinBuffer];
   if(role){
     currentRole = role;
-    // Never persist the role — PIN is always required on every open/return
+    safeStorage.setItem('sq_role', role);
     enterApp();
   } else {
     document.querySelectorAll('.pin-dot').forEach(d=>d.classList.add('err'));
@@ -1566,13 +1617,75 @@ function checkPin(){
   }
 }
 
+/* ---- Live-save 4-digit PIN inputs: the moment a 4th digit is typed,
+   onSave(value) runs. Return false from onSave to reject (input is
+   cleared, no tick shown) or anything else to accept (tick flashes). ---- */
+function wireLivePinInput(inputId, tickId, onSave){
+  const input = $(inputId), tick = $(tickId);
+  input.addEventListener('input', ()=>{
+    input.value = input.value.replace(/\D/g,'').slice(0,4);
+    tick.classList.remove('show');
+    if(input.value.length===4){
+      const result = onSave(input.value);
+      if(result===false){
+        input.value = '';
+      } else {
+        tick.classList.add('show');
+        setTimeout(()=> tick.classList.remove('show'), 1200);
+      }
+    }
+  });
+}
+
+function openDevPanel(){
+  $('devOwnerPinInput').value = currentOwnerPin() || '';
+  $('devCashierPinInput').value = currentCashierPin() || '';
+  $('devOwnerPinTick').classList.remove('show');
+  $('devCashierPinTick').classList.remove('show');
+  $('devPanelOverlay').classList.add('show');
+}
+$('devPanelBtn').onclick = openDevPanel;
+$('closeDevPanelBtn').onclick = ()=> $('devPanelOverlay').classList.remove('show');
+
+wireLivePinInput('devOwnerPinInput', 'devOwnerPinTick', (val)=>{
+  if(val === currentCashierPin()){ toast("Ce code est déjà utilisé par le Caissier", true); return false; }
+  savePins(val, currentCashierPin() || '5678');
+  toast('Code Propriétaire mis à jour');
+});
+wireLivePinInput('devCashierPinInput', 'devCashierPinTick', (val)=>{
+  if(val === currentOwnerPin()){ toast("Ce code est déjà utilisé par le Propriétaire", true); return false; }
+  savePins(currentOwnerPin() || '1234', val);
+  toast('Code Caissier mis à jour');
+});
+$('devResetOwnerBtn').onclick = ()=>{
+  const def = '1234';
+  if(def === currentCashierPin()){ toast("Le code caissier utilise déjà 1234 — changez-le d'abord", true); return; }
+  if(!confirm("Réinitialiser le code Propriétaire à 1234 ?")) return;
+  savePins(def, currentCashierPin() || '5678');
+  $('devOwnerPinInput').value = currentOwnerPin();
+  toast('Code Propriétaire réinitialisé à 1234');
+};
+$('devResetCashierBtn').onclick = ()=>{
+  const def = '5678';
+  if(def === currentOwnerPin()){ toast("Le code propriétaire utilise déjà 5678 — changez-le d'abord", true); return; }
+  if(!confirm("Réinitialiser le code Caissier à 5678 ?")) return;
+  savePins(currentOwnerPin() || '1234', def);
+  $('devCashierPinInput').value = currentCashierPin();
+  toast('Code Caissier réinitialisé à 5678');
+};
+
 function enterApp(){
   $('login').style.display='none';
   $('appRoot').style.display='flex';
   const badge = $('roleBadge');
-  if(currentRole==='owner'){
-    badge.textContent='Propriétaire';
+  $('devPanelBtn').style.display = currentRole==='developer' ? 'inline' : 'none';
+  // Developer's own "PIN" is the hardcoded maintenance code, not a stored
+  // PIN, so "Mon code" (which edits PINS) doesn't apply to that role.
+  $('changePinBtn').style.display = currentRole==='developer' ? 'none' : 'inline';
+  if(isOwnerLevel()){
+    badge.textContent = currentRole==='developer' ? 'Développeur' : 'Propriétaire';
     badge.classList.remove('cashier');
+    badge.classList.toggle('developer', currentRole==='developer');
     $('fabAdd').style.display='flex';
     $('statValueWrap').style.display='block';
     $('storeSettingsBtn').style.display='inline';
@@ -1585,6 +1698,7 @@ function enterApp(){
   } else {
     badge.textContent='Caissier';
     badge.classList.add('cashier');
+    badge.classList.remove('developer');
     $('fabAdd').style.display='none';
     $('statValueWrap').style.display='none';
     $('storeSettingsBtn').style.display='none';
@@ -1597,23 +1711,30 @@ function enterApp(){
   }
 }
 
-function lockApp(){
+$('logoutBtn').onclick = ()=>{
   currentRole = null;
   safeStorage.removeItem('sq_role');
   pinBuffer=""; updateDots();
-  // Close any open overlays so PIN screen is clean on return
-  document.querySelectorAll('.overlay.show').forEach(o=>o.classList.remove('show'));
   $('appRoot').style.display='none';
   $('login').style.display='flex';
-}
+};
 
-$('logoutBtn').onclick = lockApp;
-
-// Auto-lock whenever the user leaves the app (switches tab, background, home button)
-document.addEventListener('visibilitychange', ()=>{
-  if(document.visibilityState === 'hidden' && currentRole){
-    lockApp();
-  }
+/* ---- "Mon code" — either role can set their own PIN going forward,
+   without needing the owner to do it for them. The owner can still
+   reset the cashier's PIN from ⚙️ Paramètres boutique if the cashier
+   forgets it (unchanged, existing feature). ---- */
+$('changePinBtn').onclick = ()=>{
+  $('myPinLiveInput').value = '';
+  $('myPinLiveTick').classList.remove('show');
+  $('changePinOverlay').classList.add('show');
+};
+$('closeChangePinBtn').onclick = ()=> $('changePinOverlay').classList.remove('show');
+wireLivePinInput('myPinLiveInput', 'myPinLiveTick', (val)=>{
+  const otherPin = currentRole==='owner' ? currentCashierPin() : currentOwnerPin();
+  if(val === otherPin){ toast('Ce code est déjà utilisé par l\'autre rôle', true); return false; }
+  if(currentRole==='owner') savePins(val, currentCashierPin());
+  else savePins(currentOwnerPin(), val);
+  toast('Votre code a été mis à jour');
 });
 
 /* ---------------- DATA ---------------- */
@@ -2850,18 +2971,31 @@ function buildItemCard(it){
           <div class="item-price-main">${isSurgeActive(it) ? `<span class="was">${fmt(it.price||0)}</span>` : ''}<span>${fmt(altUnitsFor(it)[0].price)} DJF</span><span class="unit">/ ${escapeHtml(it.unit||'unité')}</span></div>
           ${(altBadges.length || isSurgeActive(it)) ? `<div class="item-price-alts">${altBadges.map(b=>`<span class="item-price-alt">${b}</span>`).join('')}${isSurgeActive(it) ? `<span class="surge-badge">🔥 MAJORÉ</span>` : ''}</div>` : ''}
         </div>
-        ${currentRole==='owner' ? `<button type="button" class="item-edit-btn" title="Modifier / photo">✏️</button>` : ''}
+        ${isOwnerLevel() ? `<button type="button" class="item-edit-btn" title="Modifier / photo">✏️</button>` : ''}
       </div>
     </div>
   `;
-  card.onclick = ()=> openSellSheet(it);
-  card.oncontextmenu = (e)=>{ e.preventDefault(); if(currentRole==='owner') openEditSheet(it); };
-  let lastTap=0;
-  card.addEventListener('touchend', ()=>{
-    const now=Date.now();
-    if(currentRole==='owner' && now-lastTap<320){ openEditSheet(it); }
-    lastTap=now;
-  });
+  // Owner: single tap opens the info sheet, but only after a short pause —
+  // if a second tap lands within that window it's a double-tap and deletes
+  // the item instead. (A plain dblclick/touchend-timing approach doesn't
+  // work here since the first tap's overlay would cover the card before a
+  // second physical tap could land on it — this debounce avoids that.)
+  // Cashier can't delete, so their tap opens the sheet immediately.
+  if(isOwnerLevel()){
+    let tapTimer = null;
+    card.onclick = ()=>{
+      if(tapTimer){
+        clearTimeout(tapTimer);
+        tapTimer = null;
+        deleteItemById(it.id);
+        return;
+      }
+      tapTimer = setTimeout(()=>{ tapTimer = null; openSellSheet(it); }, 280);
+    };
+  } else {
+    card.onclick = ()=> openSellSheet(it);
+  }
+  card.oncontextmenu = (e)=>{ e.preventDefault(); if(isOwnerLevel()) openEditSheet(it); };
   const editBtn = card.querySelector('.item-edit-btn');
   if(editBtn){
     editBtn.onclick = (e)=>{ e.stopPropagation(); openEditSheet(it); };
@@ -2877,7 +3011,7 @@ $('searchInput').oninput = e=>{ searchTerm = e.target.value; renderList(); };
 
 /* ---------------- EDIT SHEET (owner) ---------------- */
 function openEditSheet(it){
-  if(currentRole!=='owner') return;
+  if(!isOwnerLevel()) return;
   editingItemId = it ? it.id : null;
   $('editSheetTitle').textContent = it ? "Modifier l'article" : "Nouvel article";
   // Editing an existing item shows a condensed form — name/category/photo/
@@ -3012,175 +3146,44 @@ $('saveItemBtn').onclick = async ()=>{
   }
 };
 
-$('deleteItemBtn').onclick = ()=>{
-  if(!editingItemId) return;
-  if(!confirm("Supprimer définitivement cet article ?")) return;
+function deleteItemById(id, confirmMsg){
+  const it = items.find(i=>i.id===id);
+  if(!it) return;
+  if(!confirm(confirmMsg || `Supprimer définitivement "${it.name}" ?`)) return;
   try{
-    items = items.filter(i=>i.id!==editingItemId);
+    items = items.filter(i=>i.id!==id);
     saveItemsToStorage();
     refreshUI();
     toast("Article supprimé");
     $('editOverlay').classList.remove('show');
+    $('sellOverlay').classList.remove('show');
   }catch(e){ toast("Erreur : "+e.message, true); }
+}
+$('deleteItemBtn').onclick = ()=>{
+  if(!editingItemId) return;
+  deleteItemById(editingItemId, "Supprimer définitivement cet article ?");
 };
 
-/* ---------------- SELL / RESTOCK SHEET ---------------- */
-let sellUnits = [];       // altUnitsFor(sellingItem) — recomputed each time the sheet opens
-let sellUnitCode = 'base'; // which unit ('base' | 'kg' | 'tonne') the current transaction uses
+/* ---------------- ITEM DETAIL SHEET ----------------
+   Tapping an item card just shows its stock and offers to edit it —
+   selling happens through "Nouvelle facture" and restocking happens
+   by editing the item's stock field directly. Double-tapping a card
+   (owner only) deletes the item — see the dblTapDelete wiring near
+   where item cards are built. */
 function openSellSheet(it){
   sellingItem = it;
-  sellUnits = altUnitsFor(it);
-  sellUnitCode = 'base';
-  const u = findUnit(sellUnits, sellUnitCode);
-  qty = u.step;
-  sellMode = 'sell';
   $('sellSheetTitle').innerHTML = `${escapeHtml(it.name)}<span class="qty-type-badge ${qtyTypeOf(it)}">${qtyTypeLabel(qtyTypeOf(it))}</span>`;
   $('sellItemInfo').textContent = `Stock actuel : ${formatStockCompound(it)}`;
   const photoEl = $('sellItemPhoto');
   if(it.photo){ photoEl.src = it.photo; photoEl.style.display='block'; } else { photoEl.style.display='none'; }
-  renderSellUnitPicker();
-  renderQtyQuick();
-  updateQtyUI();
-  $('restockTonneVal').value = '';
-  $('restockPieceVal').value = '';
-  $('restockPieceLbl').textContent = unitMeansTonne(it.unit) ? 'Tonnes (bis)' : (it.unit || 'Pièces');
-  const tonneCapable = tonneFactorFor(it) !== null;
-  $('restockTonneVal').disabled = !tonneCapable;
-  $('restockTonneVal').placeholder = tonneCapable ? '0' : 'poids requis';
-  setRestockComboVisible(false);
-  $('restockBtn').style.display = 'block';
-  $('restockBtn').textContent = '+ Réassort';
-  $('editFromSellBtn').style.display = currentRole==='owner' ? 'block' : 'none';
+  $('editFromSellBtn').style.display = isOwnerLevel() ? 'block' : 'none';
   $('sellOverlay').classList.add('show');
 }
-function setRestockComboVisible(show){
-  $('restockComboRow').style.display = show ? 'flex' : 'none';
-  $('qtyStepperRow').style.display = show ? 'none' : 'flex';
-  $('qtyQuick').style.display = show ? 'none' : 'flex';
-  $('sellUnitPickRow').style.display = show ? 'none' : (sellUnits.length>1 ? 'flex' : 'none');
-}
-function renderSellUnitPicker(){
-  const row = $('sellUnitPickRow');
-  if(sellUnits.length<=1){ row.style.display='none'; row.innerHTML=''; return; }
-  row.style.display='flex';
-  row.innerHTML = sellUnits.map(u=>`<button type="button" class="unit-pick-btn ${u.code===sellUnitCode?'active':''}" data-u="${u.code}">${escapeHtml(u.label)}</button>`).join('');
-  row.querySelectorAll('[data-u]').forEach(b=>{
-    b.onclick = ()=>{
-      sellUnitCode = b.dataset.u;
-      const u = findUnit(sellUnits, sellUnitCode);
-      qty = u.step;
-      renderSellUnitPicker();
-      renderQtyQuick();
-      updateQtyUI();
-    };
-  });
-}
-function renderQtyQuick(){
-  const wrap = $('qtyQuick');
-  const u = findUnit(sellUnits, sellUnitCode);
-  wrap.innerHTML = u.picks.map(p=>`<button type="button" class="qty-quick-btn" data-q="${p}">${formatQty(p)}</button>`).join('');
-  wrap.querySelectorAll('[data-q]').forEach(b=>{
-    b.onclick = ()=>{ qty = parseFloat(b.dataset.q); updateQtyUI(); };
-  });
-}
-function updateQtyTotals(){
-  if(!sellingItem) return;
-  if(sellMode==='restock'){ updateRestockComboPreview(); return; }
-  const u = findUnit(sellUnits, sellUnitCode);
-  // Use the unit's own explicit price (which may have been set separately for kg/tonne)
-  const pricePerUnit = u.price !== undefined ? u.price : round2((sellingItem.price||0) * u.factor);
-  const total = qty * pricePerUnit;
-  $('sellTotalTxt').textContent = sellMode==='sell'
-    ? `Total vente : ${fmt(total)} DJF (${formatQty(qty)} ${u.label})`
-    : `Ajout de ${formatQty(qty)} ${u.label} au stock`;
-  $('confirmSellBtn').textContent = sellMode==='sell' ? 'Confirmer la vente' : 'Confirmer le réassort';
-  const picks = $('qtyQuick').querySelectorAll('.qty-quick-btn');
-  picks.forEach(b=> b.classList.toggle('active', parseFloat(b.dataset.q)===qty));
-}
-function updateQtyUI(){
-  $('qtyVal').value = formatQty(qty);
-  updateQtyTotals();
-}
-$('qtyMinus').onclick = ()=>{
-  const step = findUnit(sellUnits, sellUnitCode).step;
-  qty = Math.max(step, round2(qty-step));
-  updateQtyUI();
-};
-$('qtyPlus').onclick = ()=>{
-  const step = findUnit(sellUnits, sellUnitCode).step;
-  qty = round2(qty+step);
-  updateQtyUI();
-};
-$('qtyVal').oninput = ()=>{
-  const v = parseFloat($('qtyVal').value);
-  qty = isNaN(v) ? 0 : v;
-  updateQtyTotals();
-};
-$('qtyVal').onblur = ()=>{
-  if(!qty || qty<=0) qty = findUnit(sellUnits, sellUnitCode).step;
-  updateQtyUI();
-};
-$('restockBtn').onclick = ()=>{
-  sellMode = sellMode==='sell' ? 'restock' : 'sell';
-  $('restockBtn').textContent = sellMode==='sell' ? '+ Réassort' : '← Vendre';
-  setRestockComboVisible(sellMode==='restock');
-  updateRestockComboPreview();
-  updateQtyTotals();
-};
-function updateRestockComboPreview(){
-  if(!sellingItem || sellMode!=='restock') return;
-  const add = comboAddBaseQty(sellingItem, $('restockTonneVal').value, $('restockPieceVal').value);
-  $('sellTotalTxt').textContent = add>0
-    ? `Ajout : ${formatStockCompound(sellingItem, add)} · nouveau stock : ${formatStockCompound(sellingItem, round2(sellingItem.stock+add))}`
-    : `Entrez une quantité à ajouter`;
-  $('confirmSellBtn').textContent = 'Confirmer le réassort';
-}
-$('restockTonneVal').oninput = updateRestockComboPreview;
-$('restockPieceVal').oninput = updateRestockComboPreview;
 $('cancelSellBtn').onclick = ()=> $('sellOverlay').classList.remove('show');
 $('editFromSellBtn').onclick = ()=>{
   if(!sellingItem) return;
   $('sellOverlay').classList.remove('show');
   openEditSheet(sellingItem);
-};
-
-$('confirmSellBtn').onclick = ()=>{
-  if(!sellingItem) return;
-  const idx = items.findIndex(i=>i.id===sellingItem.id);
-  if(idx===-1) return;
-  if(sellMode==='restock'){
-    const add = comboAddBaseQty(sellingItem, $('restockTonneVal').value, $('restockPieceVal').value);
-    if(!add || add<=0){ toast("Quantité invalide", true); return; }
-    try{
-      items[idx].stock = round2(items[idx].stock + add);
-      items[idx].updatedAt = Date.now();
-      recordMovement(items[idx], 'supply', add, items[idx].stock, null, ` (${formatStockCompound(sellingItem, add)})`);
-      toast(`Réassort : +${formatStockCompound(sellingItem, add)}`);
-      saveItemsToStorage();
-      refreshUI();
-      $('sellOverlay').classList.remove('show');
-    }catch(e){
-      toast("Erreur : "+e.message, true);
-    }
-    return;
-  }
-  if(!qty || qty<=0){ toast("Quantité invalide", true); return; }
-  const u = findUnit(sellUnits, sellUnitCode);
-  const baseQty = round2(qty * u.factor); // always convert back to the item's base stock unit
-  const soldAsTxt = u.code==='base' ? '' : ` (${formatQty(qty)} ${u.label})`;
-  const stockNote = u.code==='base' ? '' : ` (-${formatQty(baseQty)} ${sellingItem.unit||''} du stock)`;
-  try{
-    if(baseQty > items[idx].stock){ toast("Stock insuffisant", true); return; }
-    items[idx].stock = round2(items[idx].stock - baseQty);
-    items[idx].updatedAt = Date.now();
-    recordMovement(items[idx], 'depleted', baseQty, items[idx].stock, null, soldAsTxt);
-    toast(`Vente enregistrée : ${formatQty(qty)} ${u.label}${stockNote}`);
-    saveItemsToStorage();
-    refreshUI();
-    $('sellOverlay').classList.remove('show');
-  }catch(e){
-    toast("Erreur : "+e.message, true);
-  }
 };
 
 /* ---------------- HISTORY SHEET ---------------- */
@@ -4441,7 +4444,7 @@ function openInvoiceView(inv){
   } else {
     $('ivEditedBadge').style.display = 'none';
   }
-  $('ivEditBtn').style.display = currentRole==='owner' ? 'block' : 'none';
+  $('ivEditBtn').style.display = isOwnerLevel() ? 'block' : 'none';
   $('ivEditBtn').onclick = ()=> openInvoiceEdit(inv);
   $('invoiceViewOverlay').classList.add('show');
 }
@@ -4499,156 +4502,128 @@ let suppressNextItemsSnapshot = false;
 let suppressNextCategoriesSnapshot = false;
 let suppressNextSettingsSnapshot = false;
 
-/* ---- Cloud push/pull helpers using Firebase compat SDK ---- */
-function colRef(sub){ return fbc.db.collection('stores').doc(fbc.storeId).collection(sub); }
-function metaRef(id){ return fbc.db.collection('stores').doc(fbc.storeId).collection('meta').doc(id); }
-
 async function pushItemsToCloud(){
   if(!cloudSyncEnabled) return;
   try{
-    if(window.__setSyncStatus) window.__setSyncStatus('syncing','⏳ Envoi…');
-    const batch = fbc.db.batch();
+    const {db, storeId, doc, writeBatch} = fbc;
+    const batch = writeBatch(db);
     const localIds = new Set(items.map(i=>i.id));
     items.forEach(it=>{
-      const {photo, ...rest} = it;
-      batch.set(colRef('items').doc(it.id), rest);
+      const {photo, ...rest} = it; // photo stays device-local (size limit + simplicity)
+      batch.set(doc(db,'stores',storeId,'items',it.id), rest);
     });
-    knownCloudItemIds.forEach(id=>{ if(!localIds.has(id)) batch.delete(colRef('items').doc(id)); });
+    knownCloudItemIds.forEach(id=>{ if(!localIds.has(id)) batch.delete(doc(db,'stores',storeId,'items',id)); });
     suppressNextItemsSnapshot = true;
     await batch.commit();
-    setTimeout(()=>{ if(window.__setSyncStatus) window.__setSyncStatus('online','🟢 En ligne · Synchronisé'); }, 600);
-  }catch(e){ console.warn('pushItems failed:', e); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Hors ligne'); }
+  }catch(e){ console.warn('Cloud sync (items) push failed — local copy is still saved:', e); }
 }
 async function pushInvoiceToCloud(invoice){
   if(!cloudSyncEnabled) return;
-  try{ await colRef('invoices').doc(invoice.id).set(invoice); }
-  catch(e){ console.warn('pushInvoice failed:', e); }
+  try{
+    const {db, storeId, doc, setDoc} = fbc;
+    await setDoc(doc(db,'stores',storeId,'invoices',invoice.id), invoice);
+  }catch(e){ console.warn('Cloud sync (invoice) push failed — local copy is still saved:', e); }
 }
 async function pushCategoriesToCloud(){
   if(!cloudSyncEnabled) return;
-  try{ suppressNextCategoriesSnapshot=true; await metaRef('categories').set({list:categories}); }
-  catch(e){ console.warn('pushCategories failed:', e); }
+  try{
+    const {db, storeId, doc, setDoc} = fbc;
+    suppressNextCategoriesSnapshot = true;
+    await setDoc(doc(db,'stores',storeId,'meta','categories'), {list: categories});
+  }catch(e){ console.warn('Cloud sync (categories) push failed — local copy is still saved:', e); }
 }
 async function pushStoreInfoToCloud(){
   if(!cloudSyncEnabled) return;
   try{
-    suppressNextSettingsSnapshot=true;
-    await metaRef('settings').set({name:storeInfo.name||'',phone:storeInfo.phone||'',appLink:storeInfo.appLink||''});
-  }catch(e){ console.warn('pushStoreInfo failed:', e); }
+    const {db, storeId, doc, setDoc} = fbc;
+    suppressNextSettingsSnapshot = true;
+    await setDoc(doc(db,'stores',storeId,'meta','settings'), {
+      name: storeInfo.name || '', phone: storeInfo.phone || '', appLink: storeInfo.appLink || ''
+      // logo intentionally excluded — device-local only
+    });
+  }catch(e){ console.warn('Cloud sync (store info) push failed — local copy is still saved:', e); }
 }
 
 function attachCloudListeners(){
-  window.__sqLog('attachCloudListeners — registering 4 Firestore listeners');
-  // Items
-  colRef('items').onSnapshot(snap=>{
-    window.__sqLog('items snap: '+snap.size+' docs');
+  const {db, storeId, doc, onSnapshot, collection, writeBatch} = fbc;
+
+  onSnapshot(collection(db,'stores',storeId,'items'), snap=>{
     knownCloudItemIds = new Set(snap.docs.map(d=>d.id));
-    if(suppressNextItemsSnapshot){ suppressNextItemsSnapshot=false; return; }
-    if(snap.empty){ if(items.length>0) pushItemsToCloud(); return; }
-    if(window.__setSyncStatus) window.__setSyncStatus('syncing','⏳ Mise à jour…');
+    if(suppressNextItemsSnapshot){ suppressNextItemsSnapshot = false; return; }
+    if(snap.empty){
+      if(items.length>0) pushItemsToCloud(); // first device to connect this store — seed the cloud
+      return;
+    }
     items = snap.docs.map(d=>{
       const remote = {id:d.id, ...d.data()};
       const local = items.find(i=>i.id===d.id);
-      return (local && local.photo) ? {...remote, photo:local.photo} : remote;
+      return (local && local.photo) ? {...remote, photo: local.photo} : remote; // keep this device's own photo
     });
     saveItemsToStorage(true);
     refreshUI();
-    setTimeout(()=>{ if(window.__setSyncStatus) window.__setSyncStatus('online','🟢 En ligne · Synchronisé'); }, 800);
-  }, err=>{ console.warn('items listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
+  }, err=> console.warn('Cloud sync (items) listener error:', err));
 
-  // Invoices
-  colRef('invoices').onSnapshot(snap=>{
+  onSnapshot(collection(db,'stores',storeId,'invoices'), snap=>{
     if(snap.empty){
       if(invoices.length>0){
-        const batch = fbc.db.batch();
-        invoices.forEach(inv=> batch.set(colRef('invoices').doc(inv.id), inv));
-        batch.commit().catch(e=> console.warn('invoices seed failed:', e));
+        const batch = writeBatch(db);
+        invoices.forEach(inv=> batch.set(doc(db,'stores',storeId,'invoices',inv.id), inv));
+        batch.commit().catch(e=> console.warn('Cloud sync (invoices) initial push failed:', e));
       }
       return;
     }
     let changed = false;
     snap.docChanges().forEach(change=>{
-      if(change.type==='removed') return;
+      if(change.type==='removed') return; // invoices are never deleted in this app
       const data = {id:change.doc.id, ...change.doc.data()};
       const idx = invoices.findIndex(i=>i.id===data.id);
-      if(idx===-1){ invoices.unshift(data); changed=true; }
-      else if(JSON.stringify(invoices[idx])!==JSON.stringify(data)){ invoices[idx]=data; changed=true; }
+      if(idx===-1){ invoices.unshift(data); changed = true; }
+      else if(JSON.stringify(invoices[idx]) !== JSON.stringify(data)){ invoices[idx] = data; changed = true; }
     });
-    if(changed){ saveInvoices(); if($('invoiceListOverlay').classList.contains('show')) renderInvoiceList(); }
-  }, err=>{ console.warn('invoices listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
+    if(changed){
+      saveInvoices();
+      if($('invoiceListOverlay').classList.contains('show')) renderInvoiceList();
+    }
+  }, err=> console.warn('Cloud sync (invoices) listener error:', err));
 
-  // Categories
-  metaRef('categories').onSnapshot(snap=>{
-    if(suppressNextCategoriesSnapshot){ suppressNextCategoriesSnapshot=false; return; }
-    if(!snap.exists){ if(categories.length>0) pushCategoriesToCloud(); return; }
+  onSnapshot(doc(db,'stores',storeId,'meta','categories'), snap=>{
+    if(suppressNextCategoriesSnapshot){ suppressNextCategoriesSnapshot = false; return; }
+    if(!snap.exists()){
+      if(categories.length>0) pushCategoriesToCloud();
+      return;
+    }
     const list = snap.data().list;
-    if(Array.isArray(list)){ categories=list; saveCategories(true); rebuildCategoryGlobals(); populateCategorySelect(); refreshUI(); }
-  }, err=>{ console.warn('categories listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
+    if(Array.isArray(list)){
+      categories = list;
+      saveCategories(true);
+      rebuildCategoryGlobals();
+      populateCategorySelect();
+      refreshUI();
+    }
+  }, err=> console.warn('Cloud sync (categories) listener error:', err));
 
-  // Settings
-  metaRef('settings').onSnapshot(snap=>{
-    if(suppressNextSettingsSnapshot){ suppressNextSettingsSnapshot=false; return; }
-    if(!snap.exists){ if(storeInfo.name||storeInfo.phone||storeInfo.appLink) pushStoreInfoToCloud(); return; }
+  onSnapshot(doc(db,'stores',storeId,'meta','settings'), snap=>{
+    if(suppressNextSettingsSnapshot){ suppressNextSettingsSnapshot = false; return; }
+    if(!snap.exists()){
+      if(storeInfo.name || storeInfo.phone || storeInfo.appLink) pushStoreInfoToCloud();
+      return;
+    }
     const d = snap.data();
-    storeInfo = {...storeInfo, name:d.name||'', phone:d.phone||'', appLink:d.appLink||''};
+    storeInfo = {...storeInfo, name: d.name||'', phone: d.phone||'', appLink: d.appLink||''};
     saveStoreInfo(true);
     if($('storeSettingsOverlay').classList.contains('show')) openStoreSettings();
-  }, err=>{ console.warn('settings listener error:', err); if(window.__setSyncStatus) window.__setSyncStatus('offline','🔴 Erreur sync'); });
+  }, err=> console.warn('Cloud sync (store info) listener error:', err));
 }
-
-/* ---- Live clock + sync status indicator ---- */
-(function(){
-  const bar   = document.getElementById('syncBar');
-  const label = document.getElementById('syncLabel');
-  const clock = document.getElementById('syncClock');
-
-  // Live clock — ticks every second
-  function tickClock(){
-    const now = new Date();
-    const h = String(now.getHours()).padStart(2,'0');
-    const m = String(now.getMinutes()).padStart(2,'0');
-    const s = String(now.getSeconds()).padStart(2,'0');
-    if(clock) clock.textContent = h + ':' + m + ':' + s;
-  }
-  tickClock();
-  setInterval(tickClock, 1000);
-
-  // Sync status helpers — called from the rest of the sync code
-  function setStatus(state, text){
-    if(!bar) return;
-    bar.className = state || ''; // set directly — avoids classList.add('') which throws DOMTokenList error
-    if(label) label.textContent = text;
-  }
-
-  // Initial state: waiting for Firebase
-  setStatus('', 'Connexion…');
-
-  // Watch online/offline network events
-  window.addEventListener('online',  ()=>{ if(!cloudSyncEnabled) setStatus('offline','Hors ligne'); });
-  window.addEventListener('offline', ()=>{ setStatus('offline','Hors ligne'); });
-
-  // Expose so initCloudSync and attachCloudListeners can call it
-  window.__setSyncStatus = setStatus;
-})();
 
 function initCloudSync(fb){
-  if(cloudSyncEnabled) return; // guard: only init once
   fbc = fb;
   cloudSyncEnabled = true;
-  window.__sqLog('initCloudSync — attaching Firestore listeners');
-  if(window.__setSyncStatus) window.__setSyncStatus('syncing','⏳ Connexion Firestore…');
   attachCloudListeners();
 }
-
-// Use callback queue — works regardless of whether Firebase init
-// completed before or after this script ran
-window.__sqFirebaseCallbacks = window.__sqFirebaseCallbacks || [];
 if(window.__sqFirebaseReady && window.__sqFirebase){
-  // Already ready (rare but possible)
   initCloudSync(window.__sqFirebase);
 } else {
-  // Queue the callback — Firebase init will call it when done
-  window.__sqFirebaseCallbacks.push(initCloudSync);
+  window.addEventListener('sq-firebase-ready', (e)=> initCloudSync(e.detail));
 }
 
 let appStarted = false;
@@ -4657,10 +4632,21 @@ function initApp(){
   appStarted = true;
   try{
     $('loading').style.display='none';
-    // Always start at the PIN screen — no session persistence
-    $('login').style.display='flex';
+    const savedRole = safeStorage.getItem('sq_role');
+    if(savedRole==='developer'){
+      // Developer role isn't stored in PINS (its code is the hardcoded
+      // MAINTENANCE_PIN), so it needs its own restore check here.
+      currentRole = 'developer';
+      enterApp();
+    } else if(savedRole && PINS[Object.keys(PINS).find(k=>PINS[k]===savedRole)] !== undefined){
+      currentRole = savedRole;
+      enterApp();
+    } else {
+      $('login').style.display='flex';
+    }
     listenItems();
   }catch(e){
+    // Last resort: still get the person to the PIN screen even if data loading failed.
     $('loading').style.display='none';
     $('login').style.display='flex';
   }
